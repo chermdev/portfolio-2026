@@ -167,7 +167,11 @@ async function handle(db: postgres.Sql, body: Record<string, unknown>) {
     const access = token(24);
     await db.begin(async tx => {
       // A temporary PIN from the organizer works once: it is swapped for a random one, as when a name is first picked.
-      await tx`update santa_people set pin_attempts = 0, pin = ${row.pin_temporary ? newPin() : row.pin}, pin_temporary = false where id = ${row.id}`;
+      // Only while the PIN and claim are still the ones just checked, so two uses at once can't both get in,
+      // and a PIN changed in the meantime isn't overwritten.
+      const [still] = await tx`update santa_people set pin_attempts = 0, pin = case when pin_temporary then ${newPin()} else pin end, pin_temporary = false
+        where id = ${row.id} and pin = ${row.pin} and claim_hash = ${row.claim_hash} returning id`;
+      if (!still) throw new Problem('invalid', 409);
       await tx`insert into santa_access ${tx({ hash: hash(access), person_id: row.id, claim: row.claim_hash })}`;
     });
     return { token: access };
