@@ -1,7 +1,7 @@
 import { LocaleProvider, useTranslation } from '@portfolio/i18n/react';
 import { type Locale } from '@portfolio/i18n';
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Check, Copy, Crown, Eye, EyeOff, Gift as GiftIcon, KeyRound, LockOpen, Pencil, Plus, RefreshCw, Send, ShieldCheck, Trash2, UserRoundX, X } from 'lucide-react';
+import { Check, Copy, Crown, Eye, EyeOff, Gift as GiftIcon, KeyRound, Link2, LockOpen, MonitorSmartphone, Pencil, Plus, RefreshCw, Send, ShieldCheck, Trash2, UserRoundX, X } from 'lucide-react';
 import { Button } from '@portfolio/ui/components/button';
 import { Input } from '@portfolio/ui/components/input';
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@portfolio/ui/components/input-otp';
@@ -361,8 +361,8 @@ function PinHelp() {
   return <details className="group rounded-xl border p-3 text-sm">
     <summary className="cursor-pointer font-medium">{t("Where’s my PIN?")}</summary>
     <div className="mt-3 flex flex-col gap-3">
-      <p className="text-xs leading-5 text-muted-foreground">{t("On the device where you picked your name, open this Secret Santa and look for “Your PIN”, under your wish list. Tap the eye to see it.")}</p>
-      <img src={`/santa/pin-help-${locale}.webp`} width={636} height={992} alt={t("The “Your PIN” panel, under the wish list, with the eye button that shows the PIN.")} className="mx-auto h-auto w-full max-w-60 rounded-lg border" loading="lazy" />
+      <p className="text-xs leading-5 text-muted-foreground">{t("On the device where you picked your name, open this Secret Santa and look for “Your PIN” in “Open it on another device”, under your wish list. Tap the eye to see it.")}</p>
+      <img src={`/santa/pin-help-${locale}.webp`} width={636} height={1092} alt={t("The “Your PIN” card in “Open it on another device”, under the wish list, with the eye button that shows the PIN.")} className="mx-auto h-auto w-full max-w-60 rounded-lg border" loading="lazy" />
     </div>
   </details>;
 }
@@ -377,9 +377,9 @@ function PinPanel({ token, initial }: { token: string; initial: string }) {
     try { const result = await api<{ pin: string }>({ action: 'pin', token, ...(next ? { pin: next } : {}) }); setPin(result.pin); setShown(true); setEditing(false); setStatus(t("PIN updated")); }
     catch (err) { setStatus(''); setError(message((err as Error).message)); }
   }
-  return <div className="flex flex-col gap-2 pt-2">
+  return <div className="flex flex-col gap-2">
     <div className="flex items-baseline justify-between gap-3"><p className="flex items-center gap-1.5 text-sm font-medium"><KeyRound aria-hidden="true" size={16} /> {t("Your PIN")}</p><span className="meta" aria-live="polite">{status}</span></div>
-    <p className="text-xs leading-5 text-muted-foreground">{t("To open your gift on another device, pick your name there and type this PIN.")}</p>
+    <p className="text-xs leading-5 text-muted-foreground">{t("Open the invite there, tap your name and type this PIN.")}</p>
     {editing ? <div className="flex flex-wrap items-center gap-2">
       <InputOTP maxLength={4} pattern="^[0-9]*$" inputMode="numeric" autoFocus value={draft} aria-label={t("New 4-digit PIN")} onChange={setDraft} onComplete={(value: string) => save(value)}>
         <InputOTPGroup>{[0, 1, 2, 3].map(i => <InputOTPSlot key={i} index={i} className="size-11 text-base" />)}</InputOTPGroup>
@@ -412,11 +412,16 @@ function Participant({ token, forget }: { token: string; forget: () => void }) {
     <aside className="tool-pane-inputs" aria-label={t("Details")}>
       <Details info={data} locale={locale} />
       <Wishes token={token} initial={data.me.wishes} initialPreviews={data.me.previews} />
+      {/* Two ways in from another device: the PIN (no copying needed) first, then the personal link. */}
       <div className="mt-auto flex flex-col gap-3 border-t pt-5">
-        <p className="text-sm">{t('You are {name}.', { name: data.me.name })}</p>
-        <p className="text-xs leading-5 text-muted-foreground">{t("Your access is saved in this browser. To open it on another device, copy your personal link. Don’t share it: it shows who you give to.")}</p>
-        <ShareLink url={link(`p=${token}`)} label={t("Copy my personal link")} />
-        <PinPanel token={token} initial={data.me.pin} />
+        <div className="flex flex-col gap-1"><h2 className="flex items-center gap-1.5 font-medium"><MonitorSmartphone aria-hidden="true" size={16} /> {t("Open it on another device")}</h2>
+          <p className="text-xs leading-5 text-muted-foreground">{t('You are {name}. Your access is saved in this browser. On another phone or computer, use either of these:', { name: data.me.name })}</p></div>
+        <div className="rounded-xl border p-4"><PinPanel token={token} initial={data.me.pin} /></div>
+        <div className="flex flex-col gap-2 rounded-xl border p-4">
+          <p className="flex items-center gap-1.5 text-sm font-medium"><Link2 aria-hidden="true" size={16} /> {t("Your personal link")}</p>
+          <p className="text-xs leading-5 text-muted-foreground">{t("Open it on the other device and you’re in. Don’t share it: it shows who you give to.")}</p>
+          <ShareLink url={link(`p=${token}`)} label={t("Copy my personal link")} />
+        </div>
       </div>
     </aside>
     <section className="tool-pane-result" aria-label={t("Your gift")}>
