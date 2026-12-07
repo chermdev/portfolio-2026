@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { drawNames, parseNames, duplicateNames, parseWishes, sameRoster, wishLink, parsePreview } from './secret-santa.ts';
+import { drawNames, parseNames, duplicateNames, parseWishes, sameRoster, wishLink, parsePreview, sameName } from './secret-santa.ts';
 const valid = (names: string[], receivers: string[] | null, pairs: [string, string][] = []) => {
   assert.ok(receivers);
   assert.deepEqual([...receivers].sort(), [...names].sort(), 'everyone receives exactly once');
@@ -75,4 +75,10 @@ test('hostile HTML parses fast (no regex backtracking blowup)', () => {
   const start = performance.now();
   for (const html of ['<meta'.repeat(n / 5), '<title'.repeat(n / 6), ('<meta ' + 'a'.repeat(1990) + '>').repeat(n / 2000), '<img id="landingImage"'.repeat(n / 22)]) parsePreview(html, 'https://x.test/');
   assert.ok(performance.now() - start < 2000, `took ${Math.round(performance.now() - start)}ms`);
+});
+
+test('a typed name confirms only the same name, ignoring case, accents and spaces', () => {
+  assert.ok(sameName(' maria  jose ', 'María José'));
+  assert.ok(!sameName('Mari', 'María'));
+  assert.ok(!sameName('', ''));
 });

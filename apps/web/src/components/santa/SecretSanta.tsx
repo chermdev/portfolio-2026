@@ -8,7 +8,7 @@ import { Textarea } from '@portfolio/ui/components/textarea';
 import { Field, FieldGroup, FieldLabel, FieldDescription, FieldError } from '@portfolio/ui/components/field';
 import { Alert, AlertTitle, AlertDescription } from '@portfolio/ui/components/alert';
 import { AlertDialog, AlertDialogTrigger, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from '@portfolio/ui/components/alert-dialog';
-import { drawNames, parseNames, parseWishes, duplicateNames, sameRoster, santaLimits, wishLink, type LinkPreview } from '@portfolio/calculators';
+import { drawNames, parseNames, parseWishes, duplicateNames, sameName, sameRoster, santaLimits, wishLink, type LinkPreview } from '@portfolio/calculators';
 import { SelectField, Settings, ResultRow } from '../calculators/Fields';
 import { useSecretSantaStore, useHydrateCalculator, type SantaRoom } from '../../stores/calculators';
 import { Gift, Scene, Snowfall, Tree, Santa, Snowman, celebrate } from './Art';
@@ -214,7 +214,7 @@ function Organizer({ admin, addRoom, removeRoom }: { admin: string; addRoom: (ro
 function Join({ group, addRoom }: { group: string; addRoom: (room: SantaRoom) => void }) {
   const { t, locale } = useTranslation();
   const message = useErrors();
-  const [data, setData] = useState<(Info & { people: Person[] }) | null>(null), [error, setError] = useState(''), [claimError, setClaimError] = useState(''), [choice, setChoice] = useState<Person | null>(null);
+  const [data, setData] = useState<(Info & { people: Person[] }) | null>(null), [error, setError] = useState(''), [claimError, setClaimError] = useState(''), [choice, setChoice] = useState<Person | null>(null), [typed, setTyped] = useState('');
   const load = useCallback(() => api<Info & { people: Person[] }>({ action: 'group', group }).then(setData).catch(err => setError(message(err.message))), [group]);
   useEffect(() => { void load(); }, [load]);
   if (error) return <Single><Problem title={t("Can’t open this Secret Santa")}>{error}</Problem></Single>;
@@ -231,11 +231,13 @@ function Join({ group, addRoom }: { group: string; addRoom: (room: SantaRoom) =>
     <section className="tool-pane-result" aria-label={t("Pick your name")}>
       <div className="flex flex-col gap-6">
         <div className="flex items-end gap-4"><Snowman className="h-16 w-auto shrink-0" /><div><h2 className="text-xl font-medium tracking-tight">{t("Who are you?")}</h2><p className="text-sm leading-6 text-muted-foreground">{t("Pick your own name. Only you will see who you give to.")}</p></div></div>
-        <ul className="grid gap-2 @xl:grid-cols-2">{data.people.map(person => <li key={person.id}><Button variant="outline" className="h-auto min-h-12 w-full justify-between whitespace-normal py-2" disabled={person.claimed} onClick={() => setChoice(person)}><span className="font-medium">{person.name}</span>{person.claimed && <span className="meta">{t("Taken")}</span>}</Button></li>)}</ul>
+        <ul className="grid gap-2 @xl:grid-cols-2">{data.people.map(person => <li key={person.id}><Button variant="outline" className="h-auto min-h-12 w-full justify-between whitespace-normal py-2" disabled={person.claimed} onClick={() => { setTyped(''); setChoice(person); }}><span className="font-medium">{person.name}</span>{person.claimed && <span className="meta">{t("Taken")}</span>}</Button></li>)}</ul>
         {claimError && <Problem title={t("Couldn’t pick that name")}>{claimError}</Problem>}
         <AlertDialog open={!!choice} onOpenChange={open => !open && setChoice(null)}>
           <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{t('Are you {name}?', { name: choice?.name ?? '' })}</AlertDialogTitle><AlertDialogDescription>{t("This name becomes yours on this device. Picking someone else’s name would spoil their surprise.")}</AlertDialogDescription></AlertDialogHeader>
-            <AlertDialogFooter><AlertDialogCancel>{t("Go back")}</AlertDialogCancel><AlertDialogAction onClick={() => choice && claim(choice)}>{t('Yes, I’m {name}', { name: choice?.name ?? '' })}</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
+            {/* Typing the name makes people read which name they picked, instead of tapping through. */}
+            <TextField label={t("Type your name to confirm")} hint={t("Capital letters and accents don’t matter.")}>{(id, describedBy) => <Input id={id} value={typed} autoComplete="off" autoCapitalize="words" autoFocus onChange={event => setTyped(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && choice && sameName(typed, choice.name)) void claim(choice); }} aria-describedby={describedBy} />}</TextField>
+            <AlertDialogFooter><AlertDialogCancel>{t("Go back")}</AlertDialogCancel><AlertDialogAction disabled={!choice || !sameName(typed, choice.name)} onClick={() => choice && claim(choice)}>{t('Yes, I’m {name}', { name: choice?.name ?? '' })}</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
         <Note>{t("If your name is taken and you didn’t pick it, ask the organizer to free it.")}</Note>
       </div>
     </section>

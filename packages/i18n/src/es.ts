@@ -974,6 +974,8 @@ export const es: Record<string, string> = {
   "Add a wish": "Agrega un deseo",
   "Add {n} wishes": "Agregar {n} deseos",
   "Are you {name}?": "¿Eres {name}?",
+  "Type your name to confirm": "Escribe tu nombre para confirmar",
+  "Capital letters and accents don’t matter.": "No importan las mayúsculas ni los acentos.",
   "Ask the organizer to draw again.": "Pídele al organizador que vuelva a sortear.",
   "Before you create it": "Antes de crearlo",
   "Bullets, numbers, and checkboxes are removed.": "Se quitan viñetas, números y casillas.",

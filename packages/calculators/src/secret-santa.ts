@@ -7,6 +7,11 @@ const key = (name: string) => name.trim().toLocaleLowerCase();
 
 /** One name per line; blank lines dropped. */
 export const parseNames = (text: string) => text.split('\n').map(name => name.trim()).filter(Boolean);
+/** True when a typed name matches, ignoring case, accents and extra spaces ("maria" matches "María"). */
+export const sameName = (typed: string, name: string) => {
+  const plain = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, ' ').trim().toLocaleLowerCase();
+  return plain(typed) !== '' && plain(typed) === plain(name);
+};
 /** Names typed twice, ignoring case: two people with the same name couldn't tell their links apart. */
 export const duplicateNames = (names: string[]) => names.filter((name, index) => names.findIndex(other => key(other) === key(name)) !== index);
 
