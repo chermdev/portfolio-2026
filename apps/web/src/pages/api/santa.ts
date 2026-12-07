@@ -55,33 +55,59 @@ const publicLookup = ((host: string, options: LookupOptions, callback: (error: E
     if (!addresses.length || addresses.some(({ address }) => blocked(address))) return callback(new Error('blocked address'), '');
     if (options.all) callback(null, addresses); else callback(null, addresses[0].address, addresses[0].family);
   })) as unknown as LookupFunction;
-function open(url: URL, signal: AbortSignal) {
+function open(url: URL, signal: AbortSignal, accept: string) {
   return new Promise<IncomingMessage>((resolve, reject) => {
     // agent: false, so no pooled socket skips the lookup above.
-    (url.protocol === 'https:' ? httpsGet : httpGet)(url, { lookup: publicLookup, agent: false, signal, headers: { 'user-agent': 'Mozilla/5.0 (compatible; SecretSantaLinkPreview/1.0)', accept: 'text/html', 'accept-encoding': 'identity', 'accept-language': 'es-MX,es;q=0.9,en;q=0.8' } }, resolve).on('error', reject);
+    (url.protocol === 'https:' ? httpsGet : httpGet)(url, { lookup: publicLookup, agent: false, signal, headers: { 'user-agent': 'Mozilla/5.0 (compatible; SecretSantaLinkPreview/1.0)', accept, 'accept-encoding': 'identity', 'accept-language': 'es-MX,es;q=0.9,en;q=0.8' } }, resolve).on('error', reject);
   });
+}
+/** A public page's 2xx response, following up to 5 redirects, or null. */
+async function fetchPublic(raw: string, signal: AbortSignal, accept: string) {
+  let url = new URL(raw);
+  for (let hop = 0; hop < 5; hop++) {
+    const host = url.hostname.replace(/^\[|\]$/g, '');
+    // Sockets skip the lookup for an IP address, so a literal one is checked here.
+    if (!/^https?:$/.test(url.protocol) || url.username || url.password || (url.port && url.port !== '80' && url.port !== '443') || (isIP(host) && blocked(host))) return null;
+    const response = await open(url, signal, accept);
+    const status = response.statusCode ?? 0, next = response.headers.location;
+    if (status >= 300 && status < 400 && next) { response.destroy(); url = new URL(next, url); continue; }
+    if (status < 200 || status >= 300) { response.destroy(); return null; }
+    return { response, url };
+  }
+  return null;
+}
+/**
+ * The preview image, downloaded here and kept as a data: URL. The browser never loads it from the linked site,
+ * so whoever posted the link can't learn the IP (and so the identity) of the person who drew them.
+ */
+async function inlineImage(src: string, signal: AbortSignal) {
+  const found = await fetchPublic(src, signal, 'image/*');
+  if (!found) return '';
+  const type = String(found.response.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+  if (!/^image\/(jpeg|png|webp|gif|avif)$/.test(type)) { found.response.destroy(); return ''; }
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of found.response) { size += (chunk as Buffer).length; if (size > 150_000) { found.response.destroy(); return ''; } chunks.push(chunk as Buffer); }
+  return `data:${type};base64,${Buffer.concat(chunks).toString('base64')}`;
 }
 async function preview(raw: string): Promise<LinkPreview | null> {
   try {
-    const signal = AbortSignal.timeout(6000);
-    let url = new URL(raw);
-    for (let hop = 0; hop < 5; hop++) {
-      const host = url.hostname.replace(/^\[|\]$/g, '');
-      // Sockets skip the lookup for an IP address, so a literal one is checked here.
-      if (!/^https?:$/.test(url.protocol) || url.username || url.password || (url.port && url.port !== '80' && url.port !== '443') || (isIP(host) && blocked(host))) return null;
-      const response = await open(url, signal);
-      const status = response.statusCode ?? 0, next = response.headers.location;
-      if (status >= 300 && status < 400 && next) { response.destroy(); url = new URL(next, url); continue; }
-      if (status < 200 || status >= 300 || !response.headers['content-type']?.includes('text/html')) { response.destroy(); return null; }
-      // Read until <head> ends with an image tag in it, or Amazon's product photo shows up; at most about 1.5 MB.
-      const enough = (html: string) => { const head = html.indexOf('</head>'), photo = html.indexOf('id="landingImage"');
-        return (head >= 0 && /og:image|twitter:image/i.test(html.slice(0, head))) || (photo >= 0 && html.indexOf('>', photo) >= 0); };
-      const decoder = new TextDecoder();
-      let html = '';
-      for await (const chunk of response) { html += decoder.decode(chunk as Buffer, { stream: true }); if (html.length >= 1_500_000 || enough(html)) break; }
-      response.destroy();
-      return parsePreview(html, url.href);
-    }
+    const signal = AbortSignal.timeout(8000);
+    const found = await fetchPublic(raw, signal, 'text/html');
+    if (!found) return null;
+    const { response, url } = found;
+    if (!String(response.headers['content-type'] ?? '').includes('text/html')) { response.destroy(); return null; }
+    // Read until <head> ends with an image tag in it, or Amazon's product photo shows up; at most about 1.5 MB.
+    const enough = (html: string) => { const head = html.indexOf('</head>'), photo = html.indexOf('id="landingImage"');
+      return (head >= 0 && /og:image|twitter:image/i.test(html.slice(0, head))) || (photo >= 0 && html.indexOf('>', photo) >= 0); };
+    const decoder = new TextDecoder();
+    let html = '';
+    for await (const chunk of response) { html += decoder.decode(chunk as Buffer, { stream: true }); if (html.length >= 1_500_000 || enough(html)) break; }
+    response.destroy();
+    const card = parsePreview(html, url.href);
+    // An image that is too big, slow or not a photo just leaves the card without one.
+    if (card?.image) card.image = await inlineImage(card.image, signal).catch(() => '');
+    return card;
   } catch { /* unreachable, slow or blocked: the wish shows as a plain link */ }
   return null;
 }

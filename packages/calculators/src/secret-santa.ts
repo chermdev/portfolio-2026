@@ -41,27 +41,36 @@ const decode = (value: string) => value.replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, 
   code[0] === '#' ? String.fromCodePoint(Number.parseInt(code.slice(code[1].toLowerCase() === 'x' ? 2 : 1), code[1].toLowerCase() === 'x' ? 16 : 10) || 32) : entities[code.toLowerCase()] ?? all);
 const clean = (value = '') => decode(value).replace(/\s+/g, ' ').trim();
 
-/** The link card WhatsApp-style chats show: Open Graph title, image, and site name, from a page's HTML. */
+/**
+ * The link card WhatsApp-style chats show: Open Graph title, image, and site name, from a page's HTML.
+ * Every pattern is bounded (no `[^>]*` that can run to the end of the input), so hostile HTML can't pin the CPU.
+ */
 export function parsePreview(html: string, pageUrl: string): LinkPreview | null {
+  const headEnd = html.indexOf('</head>');
+  const head = html.slice(0, Math.min(headEnd >= 0 ? headEnd : html.length, 300_000));
   const meta: Record<string, string> = {};
-  for (const tag of html.match(/<meta\b[^>]*>/gi) ?? []) {
+  for (const tag of head.match(/<meta\b[^<>]{0,2000}>/gi) ?? []) {
     const attrs: Record<string, string> = {};
-    for (const [, name, a, b, c] of tag.matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) attrs[name.toLowerCase()] = a ?? b ?? c;
+    for (const [, name, a, b, c] of tag.matchAll(/([\w:-]{1,40})\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) attrs[name.toLowerCase()] = a ?? b ?? c;
     const key = (attrs.property ?? attrs.name ?? '').toLowerCase();
     if (key && attrs.content && !(key in meta)) meta[key] = clean(attrs.content);
   }
   const page = new URL(pageUrl);
-  const title = (meta['og:title'] || meta['twitter:title'] || clean(html.match(/<title[^>]*>([^<]*)/i)?.[1])).slice(0, 200);
+  const title = (meta['og:title'] || meta['twitter:title'] || clean(head.match(/<title\b[^<>]{0,500}>([^<]{0,500})/i)?.[1])).slice(0, 200);
   let image = '';
   try {
-    // Only https images: an http one would be blocked as mixed content.
-    // Amazon sends Open Graph tags only to chat apps' crawlers; anyone else gets the product photo as <img id="landingImage">.
-    const product = html.match(/<img\b[^>]*\bid=["']landingImage["'][^>]*>/i)?.[0].match(/\ssrc=["']([^"']+)/i)?.[1];
-    const src = new URL(meta['og:image:secure_url'] || meta['og:image'] || meta['twitter:image'] || meta['twitter:image:src'] || clean(product), page);
+    const src = new URL(meta['og:image:secure_url'] || meta['og:image'] || meta['twitter:image'] || meta['twitter:image:src'] || clean(amazonPhoto(html)), page);
     if (src.protocol === 'https:' && src.href !== page.href) image = src.href;
   } catch { /* no usable image */ }
   if (!title && !image) return null;
   return { title, image, site: (meta['og:site_name'] || page.hostname.replace(/^www\./, '')).slice(0, 60) };
+}
+
+/** Amazon sends Open Graph tags only to chat apps' crawlers; anyone else gets the product photo as <img id="landingImage">. */
+function amazonPhoto(html: string) {
+  const at = html.indexOf('id="landingImage"'), start = html.lastIndexOf('<', at), end = html.indexOf('>', at);
+  if (at < 0 || start < 0 || end < 0 || end - start > 5000) return undefined;
+  return html.slice(start, end).match(/\ssrc=["']([^"']{1,2000})/i)?.[1];
 }
 
 /**

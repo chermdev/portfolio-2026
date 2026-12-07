@@ -260,7 +260,7 @@ function WishText({ wish, previews }: { wish: string; previews?: Previews }) {
   return <span className="flex min-w-0 flex-col gap-2">
     {(before || after) && <span>{before} {after}</span>}
     {preview ? <a {...attrs} className="flex items-center gap-3 rounded-xl border p-2 transition-colors hover:bg-muted">
-      {preview.image && <img src={preview.image} alt="" referrerPolicy="no-referrer" loading="lazy" onError={event => { event.currentTarget.hidden = true; }} className="size-14 shrink-0 rounded-lg bg-muted object-cover" />}
+      {preview.image.startsWith('data:image/') && <img src={preview.image} alt="" loading="lazy" onError={event => { event.currentTarget.hidden = true; }} className="size-14 shrink-0 rounded-lg bg-muted object-cover" />}
       <span className="flex min-w-0 flex-col"><span className="line-clamp-2 font-medium">{preview.title || preview.site}</span><span className="meta truncate">{preview.site}</span></span>
     </a> : <a {...attrs} className="break-all underline underline-offset-4">{url}</a>}
   </span>;

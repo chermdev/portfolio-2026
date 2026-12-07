@@ -69,3 +69,10 @@ test('reads an Open Graph preview from page HTML', () => {
   assert.deepEqual(parsePreview('<title>Amazon.com.mx: Echo Dot</title></head><img alt="x" src="https://m.media-amazon.com/images/I/71d.jpg" id="landingImage">', 'https://www.amazon.com.mx/dp/B09B8V1LZ3'),
     { title: 'Amazon.com.mx: Echo Dot', image: 'https://m.media-amazon.com/images/I/71d.jpg', site: 'amazon.com.mx' });
 });
+
+test('hostile HTML parses fast (no regex backtracking blowup)', () => {
+  const n = 1_500_000; // the server's read cap
+  const start = performance.now();
+  for (const html of ['<meta'.repeat(n / 5), '<title'.repeat(n / 6), ('<meta ' + 'a'.repeat(1990) + '>').repeat(n / 2000), '<img id="landingImage"'.repeat(n / 22)]) parsePreview(html, 'https://x.test/');
+  assert.ok(performance.now() - start < 2000, `took ${Math.round(performance.now() - start)}ms`);
+});
