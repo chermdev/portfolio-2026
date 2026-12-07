@@ -1,7 +1,7 @@
 import { LocaleProvider, useTranslation } from '@portfolio/i18n/react';
 import { type Locale } from '@portfolio/i18n';
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Check, Copy, Crown, Eye, EyeOff, Gift as GiftIcon, KeyRound, Pencil, Plus, RefreshCw, Send, ShieldCheck, Trash2, UserRoundX, X } from 'lucide-react';
+import { Check, Copy, Crown, Eye, EyeOff, Gift as GiftIcon, KeyRound, LockOpen, Pencil, Plus, RefreshCw, Send, ShieldCheck, Trash2, UserRoundX, X } from 'lucide-react';
 import { Button } from '@portfolio/ui/components/button';
 import { Input } from '@portfolio/ui/components/input';
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@portfolio/ui/components/input-otp';
@@ -16,7 +16,7 @@ import { useSecretSantaStore, useHydrateCalculator, type SantaRoom, type SantaEx
 import { Gift, Scene, Snowfall, Tree, Santa, Snowman, celebrate } from './Art';
 
 type Info = { name: string; budget: string; date: string; message: string; drawnAt: string };
-type Person = { id: string; name: string; claimed: boolean; wishes?: number };
+type Person = { id: string; name: string; claimed: boolean; wishes?: number; locked?: boolean };
 type Previews = Record<string, LinkPreview | null>;
 type WishList = { name: string; wishes: string[]; previews?: Previews };
 type Me = Info & { group: string; me: WishList & { pin: string }; receiver: WishList | null };
@@ -39,7 +39,7 @@ function useErrors() {
     claimed: t("Someone already chose that name. If it’s you on another device, open your personal link, or ask the organizer to free your name."),
     impossible: t("With these exclusions, no draw works. Remove a group or add more people."),
     unavailable: t("Secret Santa isn’t connected to its database yet. Try again later."),
-    locked: t("Too many wrong tries. Ask the organizer to free your name, then pick it again."),
+    locked: t("Too many wrong tries. Ask the organizer to unlock your PIN or send you a temporary one."),
   } as Record<string, string>)[code] ?? t("Something went wrong. Check your connection and try again.");
 }
 const intl = (locale: Locale) => locale === 'es' ? 'es-MX' : 'en-US';
@@ -180,6 +180,7 @@ function Organizer({ admin, addRoom, removeRoom }: { admin: string; addRoom: (ro
   const { t, locale } = useTranslation();
   const message = useErrors();
   const [data, setData] = useState<Admin | null>(null), [error, setError] = useState(''), [editing, setEditing] = useState<Draft | null>(null), [busy, setBusy] = useState(false), [saveError, setSaveError] = useState('');
+  const [tempPin, setTempPin] = useState<{ name: string; pin: string } | null>(null), [copiedPin, setCopiedPin] = useState(false);
   const load = useCallback(() => api<Admin>({ action: 'admin', admin }).then(result => { setData(result); addRoom({ group: result.group, title: result.name, admin, token: '' }); }).catch(err => setError(message(err.message))), [admin]);
   useEffect(() => { void load(); }, [load]);
   if (error) return <Single><Problem title={t("Can’t open this Secret Santa")}>{error}</Problem></Single>;
@@ -218,11 +219,24 @@ function Organizer({ admin, addRoom, removeRoom }: { admin: string; addRoom: (ro
         <div className="flex flex-col gap-2"><div className="flex items-baseline justify-between gap-3"><h3 className="meta">{t('{joined} of {total} joined', { joined, total: data.people.length })}</h3><Button variant="link" size="sm" className="h-11 sm:h-8" onClick={() => go(`g=${data.group}`)}>{t("Join as a participant")}</Button></div>
           <ul className="flex flex-col">{data.people.map(person => <li key={person.id} className="flex flex-wrap items-center gap-3 border-b py-3">
             <span className="min-w-0 flex-1 font-medium">{person.name}</span>
-            <span className="meta">{person.claimed ? t('Joined · {n} wishes', { n: person.wishes ?? 0 }) : t("Waiting")}</span>
+            <span className="meta">{person.claimed ? t('Joined · {n} wishes', { n: person.wishes ?? 0 }) : t("Waiting")}{person.locked && <> · <span className="text-destructive">{t("PIN locked")}</span></>}</span>
+            {person.locked && <Button variant="ghost" size="sm" className="h-11 sm:h-8" aria-label={t('Unlock {name}’s PIN', { name: person.name })} onClick={async () => { try { await api({ action: 'unlock', admin, person: person.id }); await load(); } catch (err) { setError(message((err as Error).message)); } }}><LockOpen aria-hidden="true" /> {t("Unlock")}</Button>}
+            {person.claimed && <AlertDialog><AlertDialogTrigger asChild><Button variant="ghost" size="sm" className="h-11 sm:h-8" aria-label={t('Temporary PIN for {name}', { name: person.name })}><KeyRound aria-hidden="true" /> {t("Temporary PIN")}</Button></AlertDialogTrigger>
+              <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{t('Make a temporary PIN for {name}?', { name: person.name })}</AlertDialogTitle><AlertDialogDescription>{t("Their current PIN stops working. The new one works once: when they use it, they get a new PIN of their own.")}</AlertDialogDescription></AlertDialogHeader>
+                <AlertDialogFooter><AlertDialogCancel>{t("Cancel")}</AlertDialogCancel><AlertDialogAction onClick={async () => { try { const { pin } = await api<{ pin: string }>({ action: 'temp_pin', admin, person: person.id }); setCopiedPin(false); setTempPin({ name: person.name, pin }); await load(); } catch (err) { setError(message((err as Error).message)); } }}>{t("Make PIN")}</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>}
             {person.claimed && <AlertDialog><AlertDialogTrigger asChild><Button variant="ghost" size="sm" className="h-11 sm:h-8" aria-label={t('Free {name}’s name', { name: person.name })}><UserRoundX aria-hidden="true" /> {t("Free name")}</Button></AlertDialogTrigger>
               <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{t('Free {name}’s name?', { name: person.name })}</AlertDialogTitle><AlertDialogDescription>{t("Use this if someone picked the wrong name or lost access. Whoever has it now loses access, and the name can be picked again from the group link. The wish list stays.")}</AlertDialogDescription></AlertDialogHeader>
                 <AlertDialogFooter><AlertDialogCancel>{t("Cancel")}</AlertDialogCancel><AlertDialogAction onClick={async () => { try { await api({ action: 'unclaim', admin, person: person.id }); await load(); } catch (err) { setError(message((err as Error).message)); } }}>{t("Free name")}</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>}
           </li>)}</ul></div>
+        <AlertDialog open={!!tempPin} onOpenChange={open => !open && setTempPin(null)}>
+          {tempPin && <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{t('Temporary PIN for {name}', { name: tempPin.name })}</AlertDialogTitle><AlertDialogDescription>{t('Send it to {name} privately. It works once: after they use it, they’ll find their new PIN under their wish list.', { name: tempPin.name })}</AlertDialogDescription></AlertDialogHeader>
+            <p className="text-center font-mono text-4xl tracking-[0.3em] tabular-nums">{tempPin.pin}</p>
+            {(() => { const text = `${t('{name}, this is your temporary Secret Santa PIN: {pin}. Open the invite, tap your name and type it:', { name: tempPin.name, pin: tempPin.pin })}\n${inviteLink(data.group)}`; return <div className="flex flex-wrap justify-center gap-2">
+              <Button variant="outline" size="sm" className="h-11 sm:h-8" onClick={async () => { try { await navigator.clipboard.writeText(text); setCopiedPin(true); } catch { /* the PIN stays on screen to copy by hand */ } }}>{copiedPin ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />} {copiedPin ? t("Copied") : t("Copy message")}</Button>
+              <Button asChild variant="outline" size="sm" className="h-11 sm:h-8"><a href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noopener noreferrer"><Send aria-hidden="true" /> WhatsApp</a></Button>
+            </div>; })()}
+            <AlertDialogFooter><AlertDialogAction>{t("Done")}</AlertDialogAction></AlertDialogFooter></AlertDialogContent>}
+        </AlertDialog>
         <Note>{t("You see who joined, never who drew whom. If you take part too, join with your own name like everyone else.")}</Note>
       </div>
     </section>

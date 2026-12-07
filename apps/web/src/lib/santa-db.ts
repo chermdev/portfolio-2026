@@ -25,6 +25,12 @@ export const schema = (db: postgres.Sql) => ready ??= db.unsafe(`
   alter table santa_people add column if not exists pin_attempts int not null default 0;
   -- Extra devices: each recovery with the PIN adds an access token here; the first device's stays in claim_hash.
   create table if not exists santa_access (hash text primary key, person_id text not null references santa_people(id) on delete cascade, created_at timestamptz not null default now());
+  -- Each extra device belongs to one claim of the name: freeing or re-picking the name changes claim_hash, so older
+  -- devices stop working even if one was added while the name was being freed.
+  alter table santa_access add column if not exists claim text;
+  update santa_access a set claim = p.claim_hash from santa_people p where a.person_id = p.id and a.claim is null;
+  -- The organizer can give a temporary PIN. It works once: coming in with it swaps it for a random one.
+  alter table santa_people add column if not exists pin_temporary boolean not null default false;
 `).catch(error => { ready = undefined; throw error; });
 
 /** What a group link shows before anyone opens it: the event, never the people or the draw. */

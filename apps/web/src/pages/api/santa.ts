@@ -158,7 +158,7 @@ async function handle(db: postgres.Sql, body: Record<string, unknown>) {
     if (typeof body.pin !== 'string' || !/^\d{4}$/.test(body.pin)) throw new Problem('invalid');
     const [row] = await db`update santa_people p set pin_attempts = pin_attempts + 1 from santa_groups g
       where p.id = ${id(body.person)} and p.group_id = ${id(body.group)} and g.id = p.group_id and g.expires_at > now()
-        and p.claim_hash is not null and p.pin is not null and p.pin_attempts < ${pinAttempts} returning p.id, p.pin, p.pin_attempts`;
+        and p.claim_hash is not null and p.pin is not null and p.pin_attempts < ${pinAttempts} returning p.id, p.pin, p.pin_attempts, p.claim_hash, p.pin_temporary`;
     if (!row) throw new Problem('locked', 423);
     if (!timingSafeEqual(Buffer.from(String(row.pin)), Buffer.from(body.pin))) {
       const left = pinAttempts - Number(row.pin_attempts);
@@ -166,21 +166,26 @@ async function handle(db: postgres.Sql, body: Record<string, unknown>) {
     }
     const access = token(24);
     await db.begin(async tx => {
-      await tx`update santa_people set pin_attempts = 0 where id = ${row.id}`;
-      await tx`insert into santa_access ${tx({ hash: hash(access), person_id: row.id })}`;
+      // A temporary PIN from the organizer works once: it is swapped for a random one, as when a name is first picked.
+      await tx`update santa_people set pin_attempts = 0, pin = ${row.pin_temporary ? newPin() : row.pin}, pin_temporary = false where id = ${row.id}`;
+      await tx`insert into santa_access ${tx({ hash: hash(access), person_id: row.id, claim: row.claim_hash })}`;
     });
     return { token: access };
   }
   if (action === 'me' || action === 'wishes' || action === 'pin') {
     const key = hash(text(body.token, 64));
     const [me] = await db`select p.*, g.name as group_name, g.budget, g.exchange_date, g.message, g.drawn_at from santa_people p join santa_groups g on g.id = p.group_id
-      where (p.claim_hash = ${key} or p.id = (select person_id from santa_access where hash = ${key})) and g.expires_at > now()`;
+      where (p.claim_hash = ${key} or exists (select 1 from santa_access a where a.hash = ${key} and a.person_id = p.id and a.claim = p.claim_hash)) and g.expires_at > now()`;
     if (!me) throw new Problem('not_found', 404);
     if (action === 'pin') {
-      // A new PIN: the one typed (4 digits), or a random one. Either way the failed tries start over.
+      // A new PIN: the one typed (4 digits), or a random one. The failed tries start over, which also unlocks it,
+      // and other devices that came in with the old PIN are signed out (the first device and this one stay).
       const pin = body.pin === undefined ? newPin() : typeof body.pin === 'string' && /^\d{4}$/.test(body.pin) ? body.pin : null;
       if (!pin) throw new Problem('invalid');
-      await db`update santa_people set pin = ${pin}, pin_attempts = 0 where id = ${me.id}`;
+      await db.begin(async tx => {
+        await tx`update santa_people set pin = ${pin}, pin_attempts = 0, pin_temporary = false where id = ${me.id}`;
+        await tx`delete from santa_access where person_id = ${me.id} and hash <> ${key}`;
+      });
       return { pin };
     }
     // Names claimed before PINs existed get one the first time their owner opens the gift.
@@ -202,13 +207,23 @@ async function handle(db: postgres.Sql, body: Record<string, unknown>) {
   const [g] = await db`select * from santa_groups where admin_hash = ${hash(text(body.admin, 64))} and expires_at > now()`;
   if (!g) throw new Problem('not_found', 404);
   if (action === 'admin') {
-    const people = await db`select id, name, claim_hash is not null as claimed, jsonb_array_length(wishes) as wishes from santa_people where group_id = ${g.id} order by position`;
+    const people = await db`select id, name, claim_hash is not null as claimed, jsonb_array_length(wishes) as wishes, pin_attempts >= ${pinAttempts} as locked from santa_people where group_id = ${g.id} order by position`;
     return { ...groupInfo(g), group: g.id, exclusions: g.exclusions, people };
+  }
+  // PIN help for a person who lost access: unlock after too many wrong tries, or make a temporary PIN to send them.
+  if (action === 'unlock' || action === 'temp_pin') {
+    const pin = action === 'temp_pin' ? newPin() : null;
+    const [row] = pin
+      ? await db`update santa_people set pin = ${pin}, pin_temporary = true, pin_attempts = 0 where id = ${id(body.person)} and group_id = ${g.id} and claim_hash is not null returning id`
+      : await db`update santa_people set pin_attempts = 0 where id = ${id(body.person)} and group_id = ${g.id} and claim_hash is not null returning id`;
+    // ponytail: unlocks aren't capped; a gift exchange isn't worth slowing the organizer down. Cap them if guessing ever matters.
+    if (!row) throw new Problem('not_found', 404);
+    return pin ? { pin } : { ok: true };
   }
   if (action === 'unclaim') {
     // Every device loses access, and the PIN goes too: whoever picks the name next gets a new one.
     await db.begin(async tx => {
-      await tx`update santa_people set claim_hash = null, claimed_at = null, pin = null, pin_attempts = 0 where id = ${id(body.person)} and group_id = ${g.id}`;
+      await tx`update santa_people set claim_hash = null, claimed_at = null, pin = null, pin_attempts = 0, pin_temporary = false where id = ${id(body.person)} and group_id = ${g.id}`;
       await tx`delete from santa_access where person_id in (select id from santa_people where id = ${id(body.person)} and group_id = ${g.id})`;
     });
     return { ok: true };
