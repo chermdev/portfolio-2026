@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { drawNames, parseNames, duplicateNames, parseWishes, sameRoster } from './secret-santa.ts';
+import { drawNames, parseNames, duplicateNames, parseWishes, sameRoster, wishLink, parsePreview } from './secret-santa.ts';
 const valid = (names: string[], receivers: string[] | null, pairs: [string, string][] = []) => {
   assert.ok(receivers);
   assert.deepEqual([...receivers].sort(), [...names].sort(), 'everyone receives exactly once');
@@ -47,4 +47,25 @@ test('an edit keeps the draw only when people and exclusions are unchanged', () 
   assert.equal(sameRoster(['Ana', 'Luis', 'Carla'], pairs, people, pairs), false);
   assert.equal(sameRoster(people, [], people, pairs), false);
   assert.equal(sameRoster(people, [['Ana', 'Carlos']], people, pairs), false);
+});
+
+test('finds links in wishes and keeps long links working', () => {
+  assert.equal(wishLink('AirPods https://amzn.to/abc123.'), 'https://amzn.to/abc123');
+  assert.equal(wishLink('(https://example.com/a)'), 'https://example.com/a');
+  assert.equal(wishLink('A book'), null);
+  assert.equal(wishLink('javascript:alert(1)'), null);
+  const long = `https://www.amazon.com.mx/Tazas-Navidad/dp/B0TEST1234/ref=sr_1_1?${'crid=x&'.repeat(40)}`;
+  assert.deepEqual(parseWishes(long), ['https://www.amazon.com.mx/Tazas-Navidad/dp/B0TEST1234/ref=sr_1_1']);
+});
+
+test('reads an Open Graph preview from page HTML', () => {
+  const html = `<head><title>Fallback</title><meta content="Taza &amp; plato &#x2014; roja" property="og:title">
+    <meta property='og:image' content='/img/taza.jpg'><meta property="og:site_name" content="Tienda"></head>`;
+  assert.deepEqual(parsePreview(html, 'https://shop.example/p/1'), { title: 'Taza & plato — roja', image: 'https://shop.example/img/taza.jpg', site: 'Tienda' });
+  // Falls back to <title> and the host; drops http images (mixed content).
+  assert.deepEqual(parsePreview('<title> Libro </title><meta name="twitter:image" content="http://x.test/a.png">', 'https://www.libros.test/x'), { title: 'Libro', image: '', site: 'libros.test' });
+  assert.equal(parsePreview('<p>nothing</p>', 'https://a.test/'), null);
+  // Amazon without Open Graph tags: <title> plus the product photo.
+  assert.deepEqual(parsePreview('<title>Amazon.com.mx: Echo Dot</title></head><img alt="x" src="https://m.media-amazon.com/images/I/71d.jpg" id="landingImage">', 'https://www.amazon.com.mx/dp/B09B8V1LZ3'),
+    { title: 'Amazon.com.mx: Echo Dot', image: 'https://m.media-amazon.com/images/I/71d.jpg', site: 'amazon.com.mx' });
 });

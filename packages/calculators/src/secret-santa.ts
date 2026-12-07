@@ -18,7 +18,50 @@ export function parseWishes(text: string) {
   return text.split(/\r?\n/)
     .map(line => line.trim().replace(/^(?:[-*•·–—]\s*|\d{1,3}[.)]\s+)?(?:\[[ xX✓✔]?\]\s*|[☐☑✅✓✔]\s*)?/u, '').trim())
     .filter(Boolean)
-    .map(line => line.slice(0, santaLimits.wish));
+    .map(fitWish);
+}
+
+/** A long pasted link loses its query and #fragment (tracking, mostly) before the wish is cut to length, so it still opens. */
+function fitWish(wish: string) {
+  if (wish.length <= santaLimits.wish) return wish;
+  const link = wishLink(wish);
+  return (link ? wish.replace(link, link.replace(/[?#].*$/s, '')) : wish).slice(0, santaLimits.wish);
+}
+
+/** The first web address in a wish, without trailing punctuation, or null. */
+export function wishLink(wish: string) {
+  const found = wish.match(/https?:\/\/[^\s<>"]+/i)?.[0].replace(/[.,;:!?)\]]+$/, '');
+  if (!found) return null;
+  try { return /^https?:$/.test(new URL(found).protocol) ? found : null; } catch { return null; }
+}
+
+export type LinkPreview = { title: string; image: string; site: string };
+const entities: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ' };
+const decode = (value: string) => value.replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (all, code: string) =>
+  code[0] === '#' ? String.fromCodePoint(Number.parseInt(code.slice(code[1].toLowerCase() === 'x' ? 2 : 1), code[1].toLowerCase() === 'x' ? 16 : 10) || 32) : entities[code.toLowerCase()] ?? all);
+const clean = (value = '') => decode(value).replace(/\s+/g, ' ').trim();
+
+/** The link card WhatsApp-style chats show: Open Graph title, image, and site name, from a page's HTML. */
+export function parsePreview(html: string, pageUrl: string): LinkPreview | null {
+  const meta: Record<string, string> = {};
+  for (const tag of html.match(/<meta\b[^>]*>/gi) ?? []) {
+    const attrs: Record<string, string> = {};
+    for (const [, name, a, b, c] of tag.matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) attrs[name.toLowerCase()] = a ?? b ?? c;
+    const key = (attrs.property ?? attrs.name ?? '').toLowerCase();
+    if (key && attrs.content && !(key in meta)) meta[key] = clean(attrs.content);
+  }
+  const page = new URL(pageUrl);
+  const title = (meta['og:title'] || meta['twitter:title'] || clean(html.match(/<title[^>]*>([^<]*)/i)?.[1])).slice(0, 200);
+  let image = '';
+  try {
+    // Only https images: an http one would be blocked as mixed content.
+    // Amazon sends Open Graph tags only to chat apps' crawlers; anyone else gets the product photo as <img id="landingImage">.
+    const product = html.match(/<img\b[^>]*\bid=["']landingImage["'][^>]*>/i)?.[0].match(/\ssrc=["']([^"']+)/i)?.[1];
+    const src = new URL(meta['og:image:secure_url'] || meta['og:image'] || meta['twitter:image'] || meta['twitter:image:src'] || clean(product), page);
+    if (src.protocol === 'https:' && src.href !== page.href) image = src.href;
+  } catch { /* no usable image */ }
+  if (!title && !image) return null;
+  return { title, image, site: (meta['og:site_name'] || page.hostname.replace(/^www\./, '')).slice(0, 60) };
 }
 
 /**

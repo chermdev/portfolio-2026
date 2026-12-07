@@ -8,14 +8,16 @@ import { Textarea } from '@portfolio/ui/components/textarea';
 import { Field, FieldGroup, FieldLabel, FieldDescription, FieldError } from '@portfolio/ui/components/field';
 import { Alert, AlertTitle, AlertDescription } from '@portfolio/ui/components/alert';
 import { AlertDialog, AlertDialogTrigger, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from '@portfolio/ui/components/alert-dialog';
-import { drawNames, parseNames, parseWishes, duplicateNames, sameRoster, santaLimits } from '@portfolio/calculators';
+import { drawNames, parseNames, parseWishes, duplicateNames, sameRoster, santaLimits, wishLink, type LinkPreview } from '@portfolio/calculators';
 import { SelectField, Settings, ResultRow } from '../calculators/Fields';
 import { useSecretSantaStore, useHydrateCalculator, type SantaRoom } from '../../stores/calculators';
 import { Gift, Scene, Snowfall, Tree, Santa, Snowman, celebrate } from './Art';
 
 type Info = { name: string; budget: string; date: string; message: string; drawnAt: string };
 type Person = { id: string; name: string; claimed: boolean; wishes?: number };
-type Me = Info & { group: string; me: { name: string; wishes: string[] }; receiver: { name: string; wishes: string[] } | null };
+type Previews = Record<string, LinkPreview | null>;
+type WishList = { name: string; wishes: string[]; previews?: Previews };
+type Me = Info & { group: string; me: WishList; receiver: WishList | null };
 type Admin = Info & { group: string; exclusions: [string, string][]; people: Person[] };
 type Draft = { names: string; group: string; budget: string; date: string; message: string; exclusions: { id: number; a: string; b: string }[] };
 
@@ -249,25 +251,40 @@ function Details({ info, locale }: { info: Info; locale: Locale }) {
   </div>;
 }
 
-function Wishes({ token, initial }: { token: string; initial: string[] }) {
+/** A wish's text; a link in it opens in a new tab, as a preview card once the server has read the page. */
+function WishText({ wish, previews }: { wish: string; previews?: Previews }) {
+  const url = wishLink(wish);
+  if (!url) return <>{wish}</>;
+  const at = wish.indexOf(url), before = wish.slice(0, at).trim(), after = wish.slice(at + url.length).trim(), preview = previews?.[url];
+  const attrs = { href: url, target: '_blank', rel: 'noopener noreferrer nofollow' };
+  return <span className="flex min-w-0 flex-col gap-2">
+    {(before || after) && <span>{before} {after}</span>}
+    {preview ? <a {...attrs} className="flex items-center gap-3 rounded-xl border p-2 transition-colors hover:bg-muted">
+      {preview.image && <img src={preview.image} alt="" referrerPolicy="no-referrer" loading="lazy" onError={event => { event.currentTarget.hidden = true; }} className="size-14 shrink-0 rounded-lg bg-muted object-cover" />}
+      <span className="flex min-w-0 flex-col"><span className="line-clamp-2 font-medium">{preview.title || preview.site}</span><span className="meta truncate">{preview.site}</span></span>
+    </a> : <a {...attrs} className="break-all underline underline-offset-4">{url}</a>}
+  </span>;
+}
+
+function Wishes({ token, initial, initialPreviews }: { token: string; initial: string[]; initialPreviews?: Previews }) {
   const { t } = useTranslation();
   const message = useErrors();
-  const [wishes, setWishes] = useState(initial), [entry, setEntry] = useState(''), [paste, setPaste] = useState(''), [status, setStatus] = useState(''), [error, setError] = useState('');
+  const [wishes, setWishes] = useState(initial), [previews, setPreviews] = useState(initialPreviews ?? {}), [entry, setEntry] = useState(''), [paste, setPaste] = useState(''), [status, setStatus] = useState(''), [error, setError] = useState('');
   const pasted = parseWishes(paste);
   const room = santaLimits.wishes - wishes.length;
   async function save(next: string[]) {
     const previous = wishes;
     setWishes(next); setStatus(t("Saving…")); setError('');
-    try { const result = await api<{ wishes: string[] }>({ action: 'wishes', token, wishes: next }); setWishes(result.wishes); setStatus(t("Saved")); }
+    try { const result = await api<{ wishes: string[]; previews: Previews }>({ action: 'wishes', token, wishes: next }); setWishes(result.wishes); setPreviews(result.previews); setStatus(t("Saved")); }
     catch (err) { setWishes(previous); setStatus(''); setError(message((err as Error).message)); }
   }
   return <div className="flex flex-col gap-4">
     <div className="flex items-baseline justify-between gap-3"><h2 className="font-medium">{t("Your wish list")}</h2><span className="meta" aria-live="polite">{status}</span></div>
     <p className="text-xs leading-5 text-muted-foreground">{t("Whoever drew you sees this list. You never see who drew you.")}</p>
-    {wishes.length > 0 ? <ul className="flex flex-col">{wishes.map((wish, i) => <li key={`${i}-${wish}`} className="flex items-center gap-2 border-b py-1 text-sm"><GiftIcon aria-hidden="true" className="festive-accent shrink-0" size={16} /><span className="min-w-0 flex-1 break-words">{wish}</span><Button variant="ghost" size="icon" aria-label={t('Remove {wish}', { wish })} onClick={() => save(wishes.filter((_, j) => j !== i))}><X aria-hidden="true" /></Button></li>)}</ul>
+    {wishes.length > 0 ? <ul className="flex flex-col">{wishes.map((wish, i) => <li key={`${i}-${wish}`} className="flex items-center gap-2 border-b py-1 text-sm"><GiftIcon aria-hidden="true" className="festive-accent shrink-0" size={16} /><span className="min-w-0 flex-1 break-words py-1"><WishText wish={wish} previews={previews} /></span><Button variant="ghost" size="icon" aria-label={t('Remove {wish}', { wish })} onClick={() => save(wishes.filter((_, j) => j !== i))}><X aria-hidden="true" /></Button></li>)}</ul>
       : <p className="text-sm text-muted-foreground">{t("No wishes yet.")}</p>}
     <form className="flex gap-2" onSubmit={event => { event.preventDefault(); if (entry.trim() && room > 0) { void save([...wishes, ...parseWishes(entry)].slice(0, santaLimits.wishes)); setEntry(''); } }}>
-      <Input aria-label={t("Add a wish")} value={entry} maxLength={santaLimits.wish} onChange={event => setEntry(event.target.value)} placeholder={t("A book, a mug, socks…")} disabled={room <= 0} />
+      <Input aria-label={t("Add a wish")} value={entry} onChange={event => setEntry(event.target.value)} placeholder={t("A book, a mug, socks…")} disabled={room <= 0} />
       <Button type="submit" variant="outline" disabled={!entry.trim() || room <= 0}><Plus aria-hidden="true" /> {t("Add")}</Button>
     </form>
     <Settings title={t("Paste a list")} summary={t("From your notes: each line becomes a wish")}>
@@ -296,7 +313,7 @@ function Participant({ token, forget }: { token: string; forget: () => void }) {
   return <div className="tool-workspace">
     <aside className="tool-pane-inputs" aria-label={t("Details")}>
       <Details info={data} locale={locale} />
-      <Wishes token={token} initial={data.me.wishes} />
+      <Wishes token={token} initial={data.me.wishes} initialPreviews={data.me.previews} />
       <div className="mt-auto flex flex-col gap-3 border-t pt-5">
         <p className="text-sm">{t('You are {name}.', { name: data.me.name })}</p>
         <p className="text-xs leading-5 text-muted-foreground">{t("Your access is saved in this browser. To open it on another device, copy your personal link. Don’t share it: it shows who you give to.")}</p>
@@ -321,13 +338,13 @@ function Participant({ token, forget }: { token: string; forget: () => void }) {
 const decoyWishes = ['A surprise gift', 'Something handmade for the holidays', 'A good book'];
 const decoy = (count: number) => ({ name: 'Santa Claus', wishes: Array.from({ length: count }, (_, i) => decoyWishes[i % decoyWishes.length]) });
 
-function Receiver({ person, hidden }: { person: { name: string; wishes: string[] }; hidden: boolean }) {
+function Receiver({ person, hidden }: { person: WishList; hidden: boolean }) {
   const { t } = useTranslation();
   const blur = hidden ? 'pointer-events-none select-none blur-md' : '';
   return <>
     <div><p className="meta">{t("You give a gift to")}</p><p className={`result-value mt-1 ${blur}`} aria-hidden={hidden || undefined}>{person.name}</p><p className="text-xs text-muted-foreground">{t("Keep it secret.")}</p></div>
     <div className={`w-full rounded-2xl border p-5 text-left ${blur}`} aria-hidden={hidden || undefined}><h3 className="font-medium">{t('{name}’s wish list', { name: person.name })}</h3>
-      {person.wishes.length ? <ul className="mt-3 flex flex-col">{person.wishes.map((wish, i) => <li key={i} className="flex items-start gap-2 border-b py-2 text-sm last:border-0"><GiftIcon aria-hidden="true" className="festive-accent mt-0.5 shrink-0" size={16} /><span className="break-words">{wish}</span></li>)}</ul>
+      {person.wishes.length ? <ul className="mt-3 flex flex-col">{person.wishes.map((wish, i) => <li key={i} className="flex items-start gap-2 border-b py-2 text-sm last:border-0"><GiftIcon aria-hidden="true" className="festive-accent mt-0.5 shrink-0" size={16} /><span className="min-w-0 flex-1 break-words"><WishText wish={wish} previews={person.previews} /></span></li>)}</ul>
         : <p className="mt-2 text-sm text-muted-foreground">{t('{name} hasn’t added wishes yet. Check back later.', { name: person.name })}</p>}</div>
   </>;
 }

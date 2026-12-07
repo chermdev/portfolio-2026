@@ -1,7 +1,11 @@
 import type { APIRoute } from 'astro';
 import postgres from 'postgres';
 import { createHash, randomBytes } from 'node:crypto';
-import { drawNames, duplicateNames, sameRoster, santaLimits } from '@portfolio/calculators';
+import { lookup as dnsLookup, type LookupAddress, type LookupOptions } from 'node:dns';
+import { get as httpGet, type IncomingMessage } from 'node:http';
+import { get as httpsGet } from 'node:https';
+import { BlockList, isIP, isIPv6, type LookupFunction } from 'node:net';
+import { drawNames, duplicateNames, parsePreview, sameRoster, santaLimits, wishLink, type LinkPreview } from '@portfolio/calculators';
 
 // Secret Santa API. No accounts: access is by unguessable tokens kept in each person's browser.
 // - The group id lets anyone with the group link see the names and claim an unclaimed one.
@@ -27,6 +31,7 @@ const schema = (db: postgres.Sql) => ready ??= db.unsafe(`
     claim_hash text unique, claimed_at timestamptz, wishes jsonb not null default '[]');
   create index if not exists santa_people_group on santa_people (group_id);
   create unique index if not exists santa_people_name on santa_people (group_id, lower(name));
+  alter table santa_people add column if not exists previews jsonb not null default '{}';
 `).catch(error => { ready = undefined; throw error; });
 
 const token = (bytes: number) => randomBytes(bytes).toString('base64url');
@@ -35,6 +40,51 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 class Problem extends Error { constructor(public code: string, public status = 400) { super(code); } }
 const text = (value: unknown, max: number) => { if (typeof value !== 'string' || value.trim().length > max) throw new Problem('invalid'); return value.trim(); };
 const id = (value: unknown) => { if (typeof value !== 'string' || !/^[\w-]{8,64}$/.test(value)) throw new Problem('not_found', 404); return value; };
+
+// Link previews, like a chat app's: the server reads the page's Open Graph tags when a wish with a link is saved.
+// Only public addresses are fetched (no localhost, private networks or cloud metadata), with a time and size cap.
+// The address is checked inside the socket's own DNS lookup, so the address checked is the one connected to (no DNS rebinding).
+const internal = new BlockList();
+for (const [net, bits] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 3]] as const) internal.addSubnet(net, bits, 'ipv4');
+// IPv4-mapped IPv6 (::ffff:10.0.0.1) is checked against the IPv4 rules by BlockList itself.
+for (const [net, bits] of [['::', 127], ['64:ff9b::', 96], ['fc00::', 7], ['fe80::', 10], ['ff00::', 8]] as const) internal.addSubnet(net, bits, 'ipv6');
+const blocked = (address: string) => internal.check(address, isIPv6(address) ? 'ipv6' : 'ipv4');
+const publicLookup = ((host: string, options: LookupOptions, callback: (error: Error | null, address: string | LookupAddress[], family?: number) => void) =>
+  dnsLookup(host, { ...options, all: true }, (error, addresses) => {
+    if (error) return callback(error, '');
+    if (!addresses.length || addresses.some(({ address }) => blocked(address))) return callback(new Error('blocked address'), '');
+    if (options.all) callback(null, addresses); else callback(null, addresses[0].address, addresses[0].family);
+  })) as unknown as LookupFunction;
+function open(url: URL, signal: AbortSignal) {
+  return new Promise<IncomingMessage>((resolve, reject) => {
+    // agent: false, so no pooled socket skips the lookup above.
+    (url.protocol === 'https:' ? httpsGet : httpGet)(url, { lookup: publicLookup, agent: false, signal, headers: { 'user-agent': 'Mozilla/5.0 (compatible; SecretSantaLinkPreview/1.0)', accept: 'text/html', 'accept-encoding': 'identity', 'accept-language': 'es-MX,es;q=0.9,en;q=0.8' } }, resolve).on('error', reject);
+  });
+}
+async function preview(raw: string): Promise<LinkPreview | null> {
+  try {
+    const signal = AbortSignal.timeout(6000);
+    let url = new URL(raw);
+    for (let hop = 0; hop < 5; hop++) {
+      const host = url.hostname.replace(/^\[|\]$/g, '');
+      // Sockets skip the lookup for an IP address, so a literal one is checked here.
+      if (!/^https?:$/.test(url.protocol) || url.username || url.password || (url.port && url.port !== '80' && url.port !== '443') || (isIP(host) && blocked(host))) return null;
+      const response = await open(url, signal);
+      const status = response.statusCode ?? 0, next = response.headers.location;
+      if (status >= 300 && status < 400 && next) { response.destroy(); url = new URL(next, url); continue; }
+      if (status < 200 || status >= 300 || !response.headers['content-type']?.includes('text/html')) { response.destroy(); return null; }
+      // Read until <head> ends with an image tag in it, or Amazon's product photo shows up; at most about 1.5 MB.
+      const enough = (html: string) => { const head = html.indexOf('</head>'), photo = html.indexOf('id="landingImage"');
+        return (head >= 0 && /og:image|twitter:image/i.test(html.slice(0, head))) || (photo >= 0 && html.indexOf('>', photo) >= 0); };
+      const decoder = new TextDecoder();
+      let html = '';
+      for await (const chunk of response) { html += decoder.decode(chunk as Buffer, { stream: true }); if (html.length >= 1_500_000 || enough(html)) break; }
+      response.destroy();
+      return parsePreview(html, url.href);
+    }
+  } catch { /* unreachable, slow or blocked: the wish shows as a plain link */ }
+  return null;
+}
 
 type Details = { name: string; budget: string; date: string | null; message: string };
 function details(body: Record<string, unknown>): Details {
@@ -95,11 +145,15 @@ async function handle(db: postgres.Sql, body: Record<string, unknown>) {
     if (action === 'wishes') {
       if (!Array.isArray(body.wishes) || body.wishes.length > santaLimits.wishes) throw new Problem('invalid');
       const wishes = body.wishes.map(wish => text(wish, santaLimits.wish)).filter(Boolean);
-      await db`update santa_people set wishes = ${db.json(wishes)} where id = ${me.id}`;
-      return { wishes };
+      // Links already looked up keep their result (even a failed one); only new links are fetched.
+      const known: Record<string, LinkPreview | null> = me.previews ?? {};
+      const links = [...new Set(wishes.map(wishLink).filter(link => link !== null))];
+      const previews = Object.fromEntries(await Promise.all(links.map(async link => [link, link in known ? known[link] : await preview(link)] as const)));
+      await db`update santa_people set wishes = ${db.json(wishes)}, previews = ${db.json(previews)} where id = ${me.id}`;
+      return { wishes, previews };
     }
-    const [receiver] = await db`select name, wishes from santa_people where id = ${me.receiver_id}`;
-    return { ...groupInfo({ ...me, name: me.group_name }), group: me.group_id, me: { name: me.name, wishes: me.wishes }, receiver: receiver ?? null };
+    const [receiver] = await db`select name, wishes, previews from santa_people where id = ${me.receiver_id}`;
+    return { ...groupInfo({ ...me, name: me.group_name }), group: me.group_id, me: { name: me.name, wishes: me.wishes, previews: me.previews }, receiver: receiver ?? null };
   }
   // Everything below needs the organizer's token.
   const [g] = await db`select * from santa_groups where admin_hash = ${hash(text(body.admin, 64))} and expires_at > now()`;
