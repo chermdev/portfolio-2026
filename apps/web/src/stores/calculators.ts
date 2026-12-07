@@ -22,7 +22,8 @@ export const imageDefaults = () => ({ imageFormat: 'image/webp', imageQuality: '
 export const videoDefaults = () => ({ videoFormat: 'mp4', videoQuality: 'medium', videoMaxSide: '0', mute: false });
 // Secret Santa keeps the organizer's draft and, per group, the access tokens this browser holds (the draw itself lives on the server).
 export type SantaRoom = { group: string; title: string; admin: string; token: string };
-export const santaDefaults = () => ({ names: '', group: '', budget: '', date: '', message: '', exclusions: [] as { id: number; a: string; b: string }[], rooms: [] as SantaRoom[] });
+export type SantaExclusion = { id: number; people: string[] };
+export const santaDefaults = () => ({ names: '', group: '', budgetAmount: '', budgetCurrency: 'MXN', date: '', message: '', exclusions: [] as SantaExclusion[], rooms: [] as SantaRoom[] });
 export const upscaleDefaults = () => ({ upscaleModel: 'fast' as 'fast' | 'quality', upscaleScale: '2' as '1' | '2' | '4' });
 type Update<T> = T | ((previous: T) => T);
 // Persist inputs only. Derived results are recomputed; each tool has its own key.
@@ -54,12 +55,14 @@ function calculatorStore<T extends object>(name: string, defaults: () => T) {
         }
       }
       const selections = saved as Record<string, unknown>;
-      const choices: Record<string, string[]> = { currency: ['MXN', 'USD'], plan: ['lite', 'standard', 'plus', 'pro'], mode: ['charge', 'receive'].includes(String((base as Record<string, unknown>).mode)) ? ['charge', 'receive'] : ['payment', 'power'], provider: Object.keys(mxPaymentPresets), term: ['0', '3', '6', '9', '12', '18', '24'], downType: ['percent', 'cash'], strategy: ['term', 'payment'], compounding: ['1', '12', '365'], imageFormat: ['image/webp', 'image/jpeg', 'image/png', 'image/avif'], imageMaxSide: ['0', '3840', '2560', '1920', '1280', '800'], videoFormat: ['mp4', 'webm'], videoQuality: ['low', 'medium', 'high'], videoMaxSide: ['0', '1920', '1280', '854'], upscaleModel: ['fast', 'quality'], upscaleScale: ['1', '2', '4'] };
+      const choices: Record<string, string[]> = { currency: ['MXN', 'USD'], plan: ['lite', 'standard', 'plus', 'pro'], mode: ['charge', 'receive'].includes(String((base as Record<string, unknown>).mode)) ? ['charge', 'receive'] : ['payment', 'power'], provider: Object.keys(mxPaymentPresets), term: ['0', '3', '6', '9', '12', '18', '24'], downType: ['percent', 'cash'], strategy: ['term', 'payment'], compounding: ['1', '12', '365'], imageFormat: ['image/webp', 'image/jpeg', 'image/png', 'image/avif'], imageMaxSide: ['0', '3840', '2560', '1920', '1280', '800'], videoFormat: ['mp4', 'webm'], videoQuality: ['low', 'medium', 'high'], videoMaxSide: ['0', '1920', '1280', '854'], budgetCurrency: ['MXN', 'USD', 'EUR'], upscaleModel: ['fast', 'quality'], upscaleScale: ['1', '2', '4'] };
       for (const [key, allowed] of Object.entries(choices)) if (key in base && key in selections && !allowed.includes(String(selections[key]))) return current;
       const deposits = (saved as { deposits?: unknown[] }).deposits;
       if (deposits?.some(item => !item || typeof item !== 'object' || typeof (item as {id?:unknown}).id !== 'number' || typeof (item as {month?:unknown}).month !== 'string' || typeof (item as {amount?:unknown}).amount !== 'string')) return current;
       const lists = saved as { exclusions?: unknown[]; rooms?: unknown[] };
-      if (lists.exclusions?.some(item => !item || typeof item !== 'object' || typeof (item as {id?:unknown}).id !== 'number' || typeof (item as {a?:unknown}).a !== 'string' || typeof (item as {b?:unknown}).b !== 'string')) return current;
+      // Secret Santa exclusions were pairs ({ a, b }); they are groups of 2 or more now.
+      if (lists.exclusions) lists.exclusions = lists.exclusions.map(item => item && typeof item === 'object' && 'a' in item && 'b' in item ? { id: (item as { id?: unknown }).id, people: [(item as { a: unknown }).a, (item as { b: unknown }).b] } : item);
+      if (lists.exclusions?.some(item => !item || typeof item !== 'object' || typeof (item as {id?:unknown}).id !== 'number' || !Array.isArray((item as {people?:unknown}).people) || (item as {people:unknown[]}).people.some(name => typeof name !== 'string'))) return current;
       if (lists.rooms?.some(item => !item || typeof item !== 'object' || ['group', 'title', 'admin', 'token'].some(field => typeof (item as Record<string, unknown>)[field] !== 'string'))) return current;
       return { ...current, values: Object.fromEntries(Object.keys(base).map(key => [key, key in saved ? (saved as Record<string, unknown>)[key] : base[key as keyof T]])) as T };
     },

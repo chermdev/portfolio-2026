@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
-import postgres from 'postgres';
+import type postgres from 'postgres';
 import { createHash, randomBytes } from 'node:crypto';
+import { sql, schema } from '../../lib/santa-db';
 import { lookup as dnsLookup, type LookupAddress, type LookupOptions } from 'node:dns';
 import { get as httpGet, type IncomingMessage } from 'node:http';
 import { get as httpsGet } from 'node:https';
@@ -13,26 +14,6 @@ import { drawNames, duplicateNames, parsePreview, sameRoster, santaLimits, wishL
 // - Only hashes of tokens are stored. No endpoint returns the whole draw, not even to the organizer.
 // ponytail: no rate limiting; ids and tokens are 96+ random bits. Add per-IP limits if it is abused.
 export const prerender = false;
-
-const url = process.env.DATABASE_URL;
-// prepare: false keeps it compatible with Neon's pooled (PgBouncer) connection string.
-const sql = url ? postgres(url, { prepare: false, max: 1, idle_timeout: 20 }) : null;
-// Tables are created on first use, so a fresh database needs no manual migration.
-let ready: Promise<unknown> | undefined;
-const schema = (db: postgres.Sql) => ready ??= db.unsafe(`
-  create table if not exists santa_groups (
-    id text primary key, admin_hash text not null unique,
-    name text not null default '', budget text not null default '', exchange_date text, message text not null default '',
-    exclusions jsonb not null default '[]', drawn_at timestamptz not null default now(),
-    created_at timestamptz not null default now(), expires_at timestamptz not null);
-  create table if not exists santa_people (
-    id text primary key, group_id text not null references santa_groups(id) on delete cascade,
-    name text not null, position int not null, receiver_id text,
-    claim_hash text unique, claimed_at timestamptz, wishes jsonb not null default '[]');
-  create index if not exists santa_people_group on santa_people (group_id);
-  create unique index if not exists santa_people_name on santa_people (group_id, lower(name));
-  alter table santa_people add column if not exists previews jsonb not null default '{}';
-`).catch(error => { ready = undefined; throw error; });
 
 const token = (bytes: number) => randomBytes(bytes).toString('base64url');
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -118,18 +99,23 @@ function details(body: Record<string, unknown>): Details {
   // Round-trip check rejects impossible dates such as 2026-13-45.
   const time = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T00:00:00Z`) : NaN;
   if (date && (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== date)) throw new Problem('invalid');
+  // The form sends a budget as "500 MXN"; formatBudget prints it the same way everywhere. Older free text is kept as written.
   return { name: text(body.name ?? '', santaLimits.group), budget: text(body.budget ?? '', santaLimits.budget), date, message: text(body.message ?? '', santaLimits.message) };
 }
 function roster(body: Record<string, unknown>) {
   if (!Array.isArray(body.people) || !Array.isArray(body.exclusions)) throw new Problem('invalid');
   const people = body.people.map(name => text(name, santaLimits.name)).filter(Boolean);
   if (people.length < 3 || people.length > santaLimits.people || duplicateNames(people).length) throw new Problem('invalid');
+  // Exclusion groups: 2 or more people (a couple, a family) who never draw each other. Older clients send pairs, which are groups of 2.
   const known = new Set(people.map(name => name.toLocaleLowerCase()));
-  const exclusions = body.exclusions.slice(0, 200).map(pair => { if (!Array.isArray(pair) || pair.length !== 2) throw new Problem('invalid'); return [text(pair[0], santaLimits.name), text(pair[1], santaLimits.name)] as [string, string]; })
-    .filter(([a, b]) => known.has(a.toLocaleLowerCase()) && known.has(b.toLocaleLowerCase()));
+  const exclusions = body.exclusions.slice(0, 200).map(group => {
+    if (!Array.isArray(group) || group.length < 2 || group.length > people.length) throw new Problem('invalid');
+    const members = group.map(name => text(name, santaLimits.name)).filter(name => known.has(name.toLocaleLowerCase()));
+    return members.filter((name, i) => members.findIndex(other => other.toLocaleLowerCase() === name.toLocaleLowerCase()) === i);
+  }).filter(group => group.length >= 2);
   return { people, exclusions };
 }
-function draw(people: string[], exclusions: [string, string][]) {
+function draw(people: string[], exclusions: string[][]) {
   const receivers = drawNames(people, exclusions);
   if (!receivers) throw new Problem('impossible');
   return receivers;

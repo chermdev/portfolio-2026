@@ -78,17 +78,20 @@ function amazonPhoto(html: string) {
   return html.slice(start, end).match(/\ssrc=["']([^"']{1,2000})/i)?.[1];
 }
 
+/** Every pair inside each exclusion group: a family of 3 is 3 pairs. A pair is just a group of 2. */
+const pairsOf = (groups: string[][]) => groups.flatMap(group => group.flatMap((a, i) => group.slice(i + 1).map(b => [a, b] as const)));
+
 /**
  * Who each person gives to: receivers[i] is the person names[i] gives to.
  * - Nobody draws themselves.
  * - Nobody draws the person who drew them (no A→B with B→A), so every gift goes around a loop of 3 or more.
- * - An excluded pair (such as a couple) never draws each other, in either direction.
+ * - People in the same exclusion group (a couple, a family) never draw each other, in either direction.
  * Returns null when no valid draw exists (or none is found within the search budget).
  */
-export function drawNames(names: string[], exclusions: [string, string][] = [], random: () => number = cryptoRandom): string[] | null {
+export function drawNames(names: string[], exclusions: string[][] = [], random: () => number = cryptoRandom): string[] | null {
   const n = names.length;
   if (n < 3) return null;
-  const blocked = new Set(exclusions.flatMap(([a, b]) => [`${key(a)}\n${key(b)}`, `${key(b)}\n${key(a)}`]));
+  const blocked = new Set(pairsOf(exclusions).flatMap(([a, b]) => [`${key(a)}\n${key(b)}`, `${key(b)}\n${key(a)}`]));
   const allowed = (giver: number, receiver: number) => giver !== receiver && !blocked.has(`${key(names[giver])}\n${key(names[receiver])}`);
   const shuffle = (list: number[]) => { for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; } return list; };
   const valid = (order: number[]) => order.every((receiver, giver) => allowed(giver, receiver) && order[receiver] !== giver);
@@ -122,12 +125,35 @@ export function drawNames(names: string[], exclusions: [string, string][] = [], 
   return search(0) ? receiverOf.map(index => names[index]) : null;
 }
 
-/** True when two rosters have the same people and exclusions, ignoring order and letter case, so an edit can keep the draw. */
-export function sameRoster(people: string[], exclusions: [string, string][], otherPeople: string[], otherExclusions: [string, string][]) {
+/**
+ * True when two rosters have the same people and exclusions, ignoring order and letter case, so an edit can keep the draw.
+ * Exclusions compare by the pairs they block, so a family of 3 equals its 3 pairs.
+ */
+export function sameRoster(people: string[], exclusions: string[][], otherPeople: string[], otherExclusions: string[][]) {
   const names = (list: string[]) => list.map(key).sort().join('\n');
-  const pairs = (list: [string, string][], known: string[]) => {
+  const pairs = (list: string[][], known: string[]) => {
     const set = new Set(known.map(key));
-    return [...new Set(list.filter(([a, b]) => set.has(key(a)) && set.has(key(b))).map(pair => pair.map(key).sort().join('\t')))].sort().join('\n');
+    return [...new Set(pairsOf(list).filter(([a, b]) => set.has(key(a)) && set.has(key(b)) && key(a) !== key(b)).map(pair => pair.map(key).sort().join('\t')))].sort().join('\n');
   };
   return names(people) === names(otherPeople) && pairs(exclusions, people) === pairs(otherExclusions, otherPeople);
+}
+
+/** Budget currencies the form offers. A budget is stored as "500 MXN". */
+export const santaCurrencies = ['MXN', 'USD', 'EUR'] as const;
+
+/** Amount and currency from a stored budget ("500 MXN", or older free text like "$1,500 mxn"). Null when either is unclear: no guessing the currency. */
+export function parseBudget(text: string) {
+  const amount = text.match(/\d[\d,]*(?:\.\d+)?/)?.[0];
+  const currency = text.match(/\b(MXN|USD|EUR)\b/i)?.[1].toUpperCase() ?? (/€/.test(text) ? 'EUR' : undefined);
+  const value = amount ? Number(amount.replace(/,/g, '')) : NaN;
+  return currency && Number.isFinite(value) ? { amount: value, currency } : null;
+}
+
+/** A budget the same way everywhere: "$500 MXN", "$1,250.50 USD". Text that isn't a clear amount shows as written. */
+export function formatBudget(text: string, locale: 'en' | 'es' = 'en') {
+  const budget = parseBudget(text);
+  if (!budget) return text;
+  const digits = Number.isInteger(budget.amount) ? 0 : 2;
+  const number = new Intl.NumberFormat(locale === 'es' ? 'es-MX' : 'en-US', { style: 'currency', currency: budget.currency, currencyDisplay: 'narrowSymbol', minimumFractionDigits: digits, maximumFractionDigits: digits }).format(budget.amount);
+  return `${number} ${budget.currency}`;
 }

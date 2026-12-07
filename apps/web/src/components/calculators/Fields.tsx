@@ -9,10 +9,10 @@ import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '@portfolio/
 import { Field, FieldLabel, FieldDescription, FieldError } from '@portfolio/ui/components/field';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectGroup, SelectItem } from '@portfolio/ui/components/select';
 /** `addon` sits beside the input, such as a unit picker. */
-export function NumberField({ label, value, onChange, suffix, hint, addon, min = 0, max = 1e9, step = 0.01 }: { label: string; value: string | number; onChange: (value: string) => void; suffix?: string; hint?: string; addon?: ReactNode; min?: number; max?: number; step?: number }) {
+export function NumberField({ label, value, onChange, suffix, hint, addon, min = 0, max = 1e9, step = 0.01, optional = false }: { label: string; value: string | number; onChange: (value: string) => void; suffix?: string; hint?: string; addon?: ReactNode; optional?: boolean; min?: number; max?: number; step?: number }) {
   const id = useId();
   const { t } = useTranslation();
-  const invalid = value === '' || !Number.isFinite(Number(value)) || Number(value) < min || Number(value) > max || (step >= 1 && Math.abs((Number(value) - min) / step - Math.round((Number(value) - min) / step)) > 1e-6);
+  const invalid = value === '' ? !optional : !Number.isFinite(Number(value)) || Number(value) < min || Number(value) > max || (step >= 1 && Math.abs((Number(value) - min) / step - Math.round((Number(value) - min) / step)) > 1e-6);
   return <Field data-invalid={invalid || undefined}><FieldLabel htmlFor={id}>{label}{suffix && <span className="ml-auto text-xs text-muted-foreground">{suffix}</span>}</FieldLabel>{(() => { const input = <NumberInput id={id} className={addon ? 'min-w-0 flex-1' : undefined} value={value} onValueChange={onChange} aria-invalid={invalid} aria-describedby={invalid ? `${id}-error` : hint ? `${id}-hint` : undefined} />; return addon ? <div className="flex gap-2">{input}{addon}</div> : input; })()}{hint && <FieldDescription id={`${id}-hint`}>{hint}</FieldDescription>}{invalid && <FieldError id={`${id}-error`}>{t('Enter a number from {min} to {max}{step}.', { min: groupNumber(String(min)), max: groupNumber(String(max)), step: step >= 1 ? ' ' + t('in steps of {step}', { step }) : '' })}</FieldError>}</Field>;
 }
 export function SelectField({ label, value, onChange, options }: { label: string; value: string; onChange: (value: string) => void; options: { value: string; label: string }[] }) {

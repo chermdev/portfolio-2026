@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { drawNames, parseNames, duplicateNames, parseWishes, sameRoster, wishLink, parsePreview, sameName } from './secret-santa.ts';
+import { drawNames, parseNames, duplicateNames, parseWishes, sameRoster, wishLink, parsePreview, sameName, parseBudget, formatBudget } from './secret-santa.ts';
 const valid = (names: string[], receivers: string[] | null, pairs: [string, string][] = []) => {
   assert.ok(receivers);
   assert.deepEqual([...receivers].sort(), [...names].sort(), 'everyone receives exactly once');
@@ -81,4 +81,27 @@ test('a typed name confirms only the same name, ignoring case, accents and space
   assert.ok(sameName(' maria  jose ', 'María José'));
   assert.ok(!sameName('Mari', 'María'));
   assert.ok(!sameName('', ''));
+});
+
+test('an exclusion group keeps everyone in it apart, like all its pairs', () => {
+  const names = ['Ana', 'Beto', 'Caro', 'Dani', 'Eva', 'Fer', 'Gabo'];
+  const groups = [['Ana', 'Beto'], ['Eva', 'Fer', 'Gabo']];
+  const pairs: [string, string][] = [['Ana', 'Beto'], ['Eva', 'Fer'], ['Eva', 'Gabo'], ['Fer', 'Gabo']];
+  for (let run = 0; run < 300; run++) valid(names, drawNames(names, groups), pairs);
+  // A group that leaves nobody outside to give to has no valid draw.
+  assert.equal(drawNames(['A', 'B', 'C', 'D'], [['A', 'B', 'C']]), null);
+  // A group equals its pairs, so switching between them keeps the draw.
+  assert.ok(sameRoster(names, groups, names, [['Beto', 'Ana'], ...pairs.slice(1)]));
+  assert.ok(!sameRoster(names, groups, names, [['Ana', 'Beto'], ['Eva', 'Fer']]));
+});
+
+test('budgets read and print the same everywhere', () => {
+  assert.deepEqual(parseBudget('500 MXN'), { amount: 500, currency: 'MXN' });
+  assert.deepEqual(parseBudget('$1,500 mxn'), { amount: 1500, currency: 'MXN' });
+  assert.deepEqual(parseBudget('30 €'), { amount: 30, currency: 'EUR' });
+  assert.equal(parseBudget('$500'), null, 'no currency: not guessed');
+  assert.equal(parseBudget('algo bonito'), null);
+  assert.equal(formatBudget('500 MXN', 'es'), '$500 MXN');
+  assert.equal(formatBudget('1250.5 USD', 'en'), '$1,250.50 USD');
+  assert.equal(formatBudget('algo bonito'), 'algo bonito');
 });

@@ -1,0 +1,40 @@
+---
+// The organizer link: /tools/secret-santa/organize#a=<token>. The token stays after the #, so it never reaches
+// this server, chat apps, or logs; the page only gives chats a card of its own and sends the organizer on to the app.
+import { localeFromPath, localizePath, translate } from '@portfolio/i18n';
+import { site } from '@portfolio/site/lib/site';
+const locale = localeFromPath(Astro.url.pathname);
+const t = (key: string) => translate(key, locale);
+const app = localizePath('/tools/secret-santa', locale);
+const title = t('Organizer link · Secret Santa');
+const description = t('The private link to manage your Secret Santa. Don’t share it: whoever has it can edit or delete the group.');
+const image = new URL(`/api/santa-og/${locale}/organizer.png`, site.url).href;
+const alt = t('Secret Santa organizer link');
+---
+<!doctype html>
+<html lang={locale}>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title} | chermdev</title>
+    <meta name="description" content={description} />
+    <meta name="robots" content="noindex" />
+    <meta property="og:locale" content={locale === 'es' ? 'es_MX' : 'en_US'} />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="chermdev" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content={image} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:alt" content={alt} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={image} />
+    <meta name="twitter:image:alt" content={alt} />
+    <script is:inline define:vars={{ app }}>location.replace(app + location.hash);</script>
+  </head>
+  <body><a href={app}>{t('Open the Secret Santa')}</a></body>
+</html>

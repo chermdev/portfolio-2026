@@ -8,9 +8,10 @@ import { Textarea } from '@portfolio/ui/components/textarea';
 import { Field, FieldGroup, FieldLabel, FieldDescription, FieldError } from '@portfolio/ui/components/field';
 import { Alert, AlertTitle, AlertDescription } from '@portfolio/ui/components/alert';
 import { AlertDialog, AlertDialogTrigger, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from '@portfolio/ui/components/alert-dialog';
-import { drawNames, parseNames, parseWishes, duplicateNames, sameName, sameRoster, santaLimits, wishLink, type LinkPreview } from '@portfolio/calculators';
-import { SelectField, Settings, ResultRow } from '../calculators/Fields';
-import { useSecretSantaStore, useHydrateCalculator, type SantaRoom } from '../../stores/calculators';
+import { drawNames, parseNames, parseWishes, duplicateNames, sameName, sameRoster, santaLimits, wishLink, parseBudget, formatBudget, santaCurrencies, type LinkPreview } from '@portfolio/calculators';
+import { NumberField, Settings, ResultRow } from '../calculators/Fields';
+import { ToggleGroup, ToggleGroupItem } from '@portfolio/ui/components/toggle-group';
+import { useSecretSantaStore, useHydrateCalculator, type SantaRoom, type SantaExclusion } from '../../stores/calculators';
 import { Gift, Scene, Snowfall, Tree, Santa, Snowman, celebrate } from './Art';
 
 type Info = { name: string; budget: string; date: string; message: string; drawnAt: string };
@@ -18,8 +19,8 @@ type Person = { id: string; name: string; claimed: boolean; wishes?: number };
 type Previews = Record<string, LinkPreview | null>;
 type WishList = { name: string; wishes: string[]; previews?: Previews };
 type Me = Info & { group: string; me: WishList; receiver: WishList | null };
-type Admin = Info & { group: string; exclusions: [string, string][]; people: Person[] };
-type Draft = { names: string; group: string; budget: string; date: string; message: string; exclusions: { id: number; a: string; b: string }[] };
+type Admin = Info & { group: string; exclusions: string[][]; people: Person[] };
+type Draft = { names: string; group: string; budgetAmount: string; budgetCurrency: string; date: string; message: string; exclusions: SantaExclusion[] };
 
 async function api<T>(body: Record<string, unknown>): Promise<T> {
   let response: Response;
@@ -35,7 +36,7 @@ function useErrors() {
     invalid: t("Check the details and try again."),
     not_found: t("This Secret Santa no longer exists, or the link is incomplete."),
     claimed: t("Someone already chose that name. If it’s you on another device, open your personal link, or ask the organizer to free your name."),
-    impossible: t("With these exclusions, no draw works. Remove a pair or add more people."),
+    impossible: t("With these exclusions, no draw works. Remove a group or add more people."),
     unavailable: t("Secret Santa isn’t connected to its database yet. Try again later."),
   } as Record<string, string>)[code] ?? t("Something went wrong. Check your connection and try again.");
 }
@@ -45,7 +46,19 @@ function day(value: string, locale: Locale) {
   return y && m && d ? new Intl.DateTimeFormat(intl(locale), { dateStyle: 'long', timeZone: 'UTC' }).format(Date.UTC(y, m - 1, d)) : '';
 }
 const link = (hash: string) => `${location.origin}${location.pathname}#${hash}`;
+// Shared links have their own pages, so chat apps can tell them apart (a #fragment never reaches them):
+// the invite shows this group's card; the organizer's token stays after the #, so its card is the same for every group.
+const base = () => `${location.origin}${location.pathname.replace(/\/$/, '')}`;
+const inviteLink = (group: string) => `${base()}/invite/${group}`;
+const organizerLink = (admin: string) => `${base()}/organize#a=${admin}`;
 const go = (hash: string) => { location.hash = hash; };
+/** What the API stores: "500 MXN", or nothing. */
+const budgetOf = (draft: Draft) => draft.budgetAmount !== '' && Number(draft.budgetAmount) > 0 ? `${Number(draft.budgetAmount)} ${draft.budgetCurrency}` : '';
+/** Exclusion groups that still have 2 or more people in the list, with names that left dropped. */
+function exclusionGroups(draft: Draft, people: string[]) {
+  const known = new Set(people.map(name => name.toLocaleLowerCase()));
+  return draft.exclusions.map(group => ({ ...group, people: group.people.filter(name => known.has(name.toLocaleLowerCase())) })).filter(group => group.people.length >= 2);
+}
 
 function TextField({ label, hint, error, children }: { label: string; hint?: string; error?: string; children: (id: string, describedBy?: string) => ReactNode }) {
   const id = useId();
@@ -74,7 +87,7 @@ function Explainer() {
   return <div className="flex flex-col gap-8">
     <Scene className="pb-1" />
     <div className="flex flex-col gap-3"><h2 className="meta">{t("How it works")}</h2><ol className="flex list-decimal flex-col gap-2 pl-5 leading-7">
-      <li>{t("Write everyone’s names, and any couples who shouldn’t draw each other. Create the Secret Santa: names are drawn right away.")}</li>
+      <li>{t("Write everyone’s names, and group any couples or families who shouldn’t draw each other. Create the Secret Santa: names are drawn right away.")}</li>
       <li>{t("Share one group link in your group chat.")}</li>
       <li>{t("Each person opens it, picks their name, opens their gift to see who they give to, and adds a wish list for their Secret Santa.")}</li>
     </ol></div>
@@ -91,35 +104,37 @@ function Explainer() {
 /** The organizer's form, for a new group or to edit one (which draws everyone again). */
 function GroupForm({ draft, set, submitLabel, onSubmit, busy, error, editing, redraw = true }: { draft: Draft; set: <K extends keyof Draft>(key: K, value: Draft[K] | ((previous: Draft[K]) => Draft[K])) => void; submitLabel: string; onSubmit: () => void; busy: boolean; error: string; editing?: boolean; redraw?: boolean }) {
   const { t } = useTranslation();
+  const pickId = useId();
   const people = parseNames(draft.names), duplicates = [...new Set(duplicateNames(people))], long = people.find(name => name.length > santaLimits.name);
   const namesError = !draft.names.trim() ? '' : people.length < 3 ? t("Add at least 3 people.") : people.length > santaLimits.people ? t('Up to {n} people.', { n: santaLimits.people })
     : long ? t('Keep each name under {n} characters: {name}', { n: santaLimits.name + 1, name: long }) : duplicates.length ? t('Each name must be different: {names}', { names: duplicates.join(', ') }) : '';
-  const known = new Set(people.map(name => name.toLocaleLowerCase()));
-  const pairs = draft.exclusions.filter(pair => known.has(pair.a.toLocaleLowerCase()) && known.has(pair.b.toLocaleLowerCase()));
-  const [pick, setPick] = useState({ a: '', b: '' });
-  const a = people.includes(pick.a) ? pick.a : people[0] ?? '';
-  const b = people.includes(pick.b) && pick.b !== a ? pick.b : people.find(name => name !== a) ?? '';
-  const same = (x: string, y: string) => x.toLocaleLowerCase() === y.toLocaleLowerCase();
-  const taken = pairs.some(pair => (same(pair.a, a) && same(pair.b, b)) || (same(pair.a, b) && same(pair.b, a)));
+  const groups = exclusionGroups(draft, people);
+  const [picked, setPicked] = useState<string[]>([]);
+  const chosen = picked.filter(name => people.includes(name));
+  const members = (list: string[]) => list.map(name => name.toLocaleLowerCase()).sort().join('\n');
+  const taken = groups.some(group => members(group.people) === members(chosen));
   const [confirming, setConfirming] = useState(false), [impossible, setImpossible] = useState(false);
-  const ready = people.length >= 3 && !namesError;
+  const budgetValid = draft.budgetAmount === '' || (Number.isFinite(Number(draft.budgetAmount)) && Number(draft.budgetAmount) >= 0 && Number(draft.budgetAmount) <= 1e9);
+  const ready = people.length >= 3 && !namesError && budgetValid;
   return <FieldGroup>
     <TextField label={t("Participants")} hint={t("One name per line, the way each person should see it. At least 3.")} error={namesError}>{(id, describedBy) => <Textarea id={id} rows={7} value={draft.names} onChange={event => { set('names', event.target.value); setImpossible(false); }} placeholder={'Ana\nLuis\nCarlos\nMaría'} aria-invalid={!!namesError} aria-describedby={describedBy} />}</TextField>
     <TextField label={t("Event name")} hint={t("Optional. Everyone sees it.")}>{(id, describedBy) => <Input id={id} value={draft.group} maxLength={santaLimits.group} onChange={event => set('group', event.target.value)} placeholder={t("Family Christmas")} aria-describedby={describedBy} />}</TextField>
     <div className="grid grid-cols-1 items-start gap-5 sm:grid-cols-2 lg:grid-cols-1">
-      <TextField label={t("Budget")} hint={t("Optional. Include the currency.")}>{(id, describedBy) => <Input id={id} value={draft.budget} maxLength={santaLimits.budget} onChange={event => set('budget', event.target.value)} placeholder={t("$500 MXN")} aria-describedby={describedBy} />}</TextField>
+      <NumberField label={t("Budget")} hint={t("Optional.")} optional max={1e9} value={draft.budgetAmount} onChange={value => set('budgetAmount', value)}
+        addon={<ToggleGroup type="single" variant="outline" value={draft.budgetCurrency} onValueChange={value => { if (value) set('budgetCurrency', value); }} className="self-stretch" aria-label={t("Currency")}>{santaCurrencies.map(code => <ToggleGroupItem key={code} value={code} className="h-full px-2.5 text-xs">{code}</ToggleGroupItem>)}</ToggleGroup>} />
       <TextField label={t("Exchange date")} hint={t("Optional.")}>{(id, describedBy) => <Input id={id} type="date" min="2000-01-01" max="2100-12-31" value={draft.date} onChange={event => set('date', event.target.value)} aria-describedby={describedBy} />}</TextField>
     </div>
     <TextField label={t("Message for everyone")} hint={t('Optional. Up to {n} characters.', { n: santaLimits.message })}>{(id, describedBy) => <Textarea id={id} rows={3} value={draft.message} maxLength={santaLimits.message} onChange={event => set('message', event.target.value)} placeholder={t("Bring your gift wrapped, with the name on it.")} aria-describedby={describedBy} />}</TextField>
-    <Settings title={t("Couples and exclusions")} summary={pairs.length ? t('{n} pairs won’t draw each other', { n: pairs.length }) : t("Anyone can draw anyone")}>
+    <Settings title={t("Couples and exclusions")} summary={groups.length === 1 ? t("1 group won’t draw each other") : groups.length ? t('{n} groups won’t draw each other', { n: groups.length }) : t("Anyone can draw anyone")}>
       {people.length < 2 ? <p className="text-sm text-muted-foreground">{t("Add names first.")}</p> : <FieldGroup>
-        <div className="grid items-end gap-5 sm:grid-cols-2 lg:grid-cols-1"><SelectField label={t("Person")} value={a} onChange={value => setPick({ a: value, b })} options={people.map(name => ({ value: name, label: name }))} /><SelectField label={t("Can’t draw each other with")} value={b} onChange={value => setPick({ a, b: value })} options={people.filter(name => name !== a).map(name => ({ value: name, label: name }))} /></div>
-        <Button variant="outline" disabled={!a || !b || taken} onClick={() => { set('exclusions', previous => [...previous, { id: Date.now(), a, b }]); setImpossible(false); }}><Plus aria-hidden="true" /> {t("Add pair")}</Button>
-        {pairs.length > 0 && <ul className="flex flex-col">{pairs.map(pair => <li key={pair.id} className="flex items-center justify-between gap-3 border-b py-1 text-sm"><span>{pair.a} · {pair.b}</span><Button variant="ghost" size="icon" aria-label={t('Remove {a} and {b}', { a: pair.a, b: pair.b })} onClick={() => { set('exclusions', previous => previous.filter(item => item.id !== pair.id)); setImpossible(false); }}><X aria-hidden="true" /></Button></li>)}</ul>}
+        <div className="flex flex-col gap-2"><p id={`${pickId}-label`} className="text-sm font-medium">{t("Who shouldn’t draw each other?")}</p><p className="text-xs leading-5 text-muted-foreground">{t("Pick 2 or more: a couple, a family, roommates.")}</p>
+          <div role="group" aria-labelledby={`${pickId}-label`} className="flex flex-wrap gap-2">{people.map(name => { const on = chosen.includes(name); return <Button key={name} type="button" size="sm" variant={on ? 'secondary' : 'outline'} className="h-11 rounded-full sm:h-8" aria-pressed={on} onClick={() => setPicked(on ? chosen.filter(item => item !== name) : [...chosen, name])}>{on && <Check aria-hidden="true" />}{name}</Button>; })}</div></div>
+        <Button variant="outline" disabled={chosen.length < 2 || taken} onClick={() => { set('exclusions', previous => [...previous, { id: Date.now(), people: chosen }]); setPicked([]); setImpossible(false); }}><Plus aria-hidden="true" /> {t("Add group")}</Button>
+        {groups.length > 0 && <ul className="flex flex-col">{groups.map(group => <li key={group.id} className="flex items-center justify-between gap-3 border-b py-1 text-sm"><span>{group.people.join(' · ')}</span><Button variant="ghost" size="icon" aria-label={t('Remove {names}', { names: group.people.join(', ') })} onClick={() => { set('exclusions', previous => previous.filter(item => item.id !== group.id)); setImpossible(false); }}><X aria-hidden="true" /></Button></li>)}</ul>}
       </FieldGroup>}
     </Settings>
-    {(impossible || error) && <Problem title={impossible ? t("No valid draw") : t("Couldn’t save")}>{impossible ? t("With these exclusions, no draw works. Remove a pair or add more people.") : error}</Problem>}
-    <Button size="lg" disabled={!ready || busy} onClick={() => { if (!redraw) onSubmit(); else if (drawNames(people, pairs.map(pair => [pair.a, pair.b]))) setConfirming(true); else setImpossible(true); }}>{redraw ? <GiftIcon aria-hidden="true" /> : <Check aria-hidden="true" />} {busy ? (redraw ? t("Drawing names…") : t("Saving…")) : submitLabel}</Button>
+    {(impossible || error) && <Problem title={impossible ? t("No valid draw") : t("Couldn’t save")}>{impossible ? t("With these exclusions, no draw works. Remove a group or add more people.") : error}</Problem>}
+    <Button size="lg" disabled={!ready || busy} onClick={() => { if (!redraw) onSubmit(); else if (drawNames(people, groups.map(group => group.people))) setConfirming(true); else setImpossible(true); }}>{redraw ? <GiftIcon aria-hidden="true" /> : <Check aria-hidden="true" />} {busy ? (redraw ? t("Drawing names…") : t("Saving…")) : submitLabel}</Button>
     <AlertDialog open={confirming} onOpenChange={setConfirming}>
       <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{editing ? t("Draw everyone again?") : t("Before you create it")}</AlertDialogTitle><AlertDialogDescription>{t('Check the names: {n} people.', { n: people.length })}</AlertDialogDescription></AlertDialogHeader>
         <ul className="flex list-disc flex-col gap-2 pl-5 text-sm leading-6 text-muted-foreground">
@@ -139,8 +154,8 @@ function Home({ draft, set, rooms, addRoom, reset }: { draft: Draft; set: Parame
   async function create() {
     setBusy(true); setError('');
     try {
-      const people = parseNames(draft.names), known = new Set(people.map(name => name.toLocaleLowerCase()));
-      const { group, admin } = await api<{ group: string; admin: string }>({ action: 'create', name: draft.group, budget: draft.budget, date: draft.date, message: draft.message, people, exclusions: draft.exclusions.filter(pair => known.has(pair.a.toLocaleLowerCase()) && known.has(pair.b.toLocaleLowerCase())).map(pair => [pair.a, pair.b]) });
+      const people = parseNames(draft.names);
+      const { group, admin } = await api<{ group: string; admin: string }>({ action: 'create', name: draft.group, budget: budgetOf(draft), date: draft.date, message: draft.message, people, exclusions: exclusionGroups(draft, people).map(item => item.people) });
       addRoom({ group, title: draft.group.trim(), admin, token: '' });
       celebrate(button.current);
       go(`a=${admin}`);
@@ -172,22 +187,23 @@ function Organizer({ admin, addRoom, removeRoom }: { admin: string; addRoom: (ro
     if (!editing) return;
     setBusy(true); setSaveError('');
     try {
-      const { redrawn } = await api<{ redrawn: boolean }>({ action: 'update', admin, name: editing.group, budget: editing.budget, date: editing.date, message: editing.message, people: parseNames(editing.names), exclusions: editing.exclusions.map(pair => [pair.a, pair.b]) });
+      const people = parseNames(editing.names);
+      const { redrawn } = await api<{ redrawn: boolean }>({ action: 'update', admin, name: editing.group, budget: budgetOf(editing), date: editing.date, message: editing.message, people, exclusions: exclusionGroups(editing, people).map(item => item.people) });
       setEditing(null); if (redrawn) celebrate(); await load();
     } catch (err) { setSaveError(message((err as Error).message)); } finally { setBusy(false); }
   }
   // Same check as the server: only changing the people or exclusions draws everyone again.
-  const redraw = !!editing && !sameRoster(parseNames(editing.names), editing.exclusions.map(pair => [pair.a, pair.b]), data.people.map(person => person.name), data.exclusions);
+  const redraw = !!editing && !sameRoster(parseNames(editing.names), editing.exclusions.map(group => group.people), data.people.map(person => person.name), data.exclusions);
   const setEdit: Parameters<typeof GroupForm>[0]['set'] = (key, value) => setEditing(previous => previous && ({ ...previous, [key]: typeof value === 'function' ? (value as (p: unknown) => unknown)(previous[key]) : value }));
   return <div className="tool-workspace">
     <aside className="tool-pane-inputs" aria-label={t("Details")}>
       {editing ? <><div className="flex flex-col gap-2"><h2 className="text-xl font-medium tracking-tight">{t("Edit Secret Santa")}</h2><Note>{redraw ? t("You changed the people or exclusions, so saving draws everyone again.") : t("Everyone keeps who they give to. Changing the people or exclusions draws everyone again.")}</Note></div><GroupForm draft={editing} set={setEdit} submitLabel={redraw ? t("Save and draw again") : t("Save changes")} onSubmit={save} busy={busy} error={saveError} editing redraw={redraw} /><Button variant="ghost" onClick={() => setEditing(null)}>{t("Cancel")}</Button></>
         : <div className="flex flex-col gap-5">
           <div><p className="meta flex items-center gap-1.5"><Crown aria-hidden="true" size={14} /> {t("You organize")}</p><h2 className="mt-1 text-xl font-medium tracking-tight">{data.name || t("Secret Santa")}</h2></div>
-          <dl><ResultRow label={t("People")} value={String(data.people.length)} />{data.budget && <ResultRow label={t("Budget")} value={data.budget} />}{data.date && <ResultRow label={t("Exchange date")} value={day(data.date, locale)} />}<ResultRow label={t("Couples and exclusions")} value={String(data.exclusions.length)} /></dl>
+          <dl><ResultRow label={t("People")} value={String(data.people.length)} />{data.budget && <ResultRow label={t("Budget")} value={formatBudget(data.budget, locale)} />}{data.date && <ResultRow label={t("Exchange date")} value={day(data.date, locale)} />}<ResultRow label={t("Couples and exclusions")} value={String(data.exclusions.length)} /></dl>
           {data.message && <p className="whitespace-pre-line rounded-xl border p-4 text-sm leading-6">{data.message}</p>}
-          <Button variant="outline" onClick={() => setEditing({ names: data.people.map(person => person.name).join('\n'), group: data.name, budget: data.budget, date: data.date, message: data.message, exclusions: data.exclusions.map(([a, b], i) => ({ id: i, a, b })) })}><Pencil aria-hidden="true" /> {t("Edit")}</Button>
-          <div className="flex flex-col gap-2"><p className="text-sm font-medium">{t("Your organizer link")}</p><p className="text-xs leading-5 text-muted-foreground">{t("Keep it private: it manages the group. It is saved in this browser; copy it to organize from another device.")}</p><ShareLink url={link(`a=${admin}`)} label={t("Copy organizer link")} /></div>
+          <Button variant="outline" onClick={() => { const budget = parseBudget(data.budget); setEditing({ names: data.people.map(person => person.name).join('\n'), group: data.name, budgetAmount: budget ? String(budget.amount) : '', budgetCurrency: budget?.currency ?? 'MXN', date: data.date, message: data.message, exclusions: data.exclusions.map((people, i) => ({ id: i, people })) }); }}><Pencil aria-hidden="true" /> {t("Edit")}</Button>
+          <div className="flex flex-col gap-2"><p className="text-sm font-medium">{t("Your organizer link")}</p><p className="text-xs leading-5 text-muted-foreground">{t("Keep it private: it manages the group. It is saved in this browser; copy it to organize from another device.")}</p><ShareLink url={organizerLink(admin)} label={t("Copy organizer link")} /></div>
           <AlertDialog><AlertDialogTrigger asChild><Button variant="ghost" className="justify-start text-destructive"><Trash2 aria-hidden="true" /> {t("Delete Secret Santa")}</Button></AlertDialogTrigger>
             <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{t("Delete this Secret Santa?")}</AlertDialogTitle><AlertDialogDescription>{t("Everyone loses access, and the names and wish lists are deleted. This can’t be undone.")}</AlertDialogDescription></AlertDialogHeader>
               <AlertDialogFooter><AlertDialogCancel>{t("Keep it")}</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={async () => { try { await api({ action: 'delete', admin }); removeRoom(data.group); go(''); } catch (err) { setError(message((err as Error).message)); } }}>{t("Delete")}</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
@@ -196,7 +212,7 @@ function Organizer({ admin, addRoom, removeRoom }: { admin: string; addRoom: (ro
     <section className="tool-pane-result" aria-label={t("Group")}>
       <div className="flex flex-col gap-6">
         <div className="flex items-end gap-4"><Santa className="h-16 w-auto shrink-0" /><div><h2 className="text-xl font-medium tracking-tight">{t("Share the group link")}</h2><p className="text-sm leading-6 text-muted-foreground">{t("Send this one link to the group chat. Each person picks their name and sees who they give to.")}</p></div></div>
-        <ShareLink url={link(`g=${data.group}`)} label={t("Copy group link")} whatsapp={data.name ? t('Join our Secret Santa, {name}! Pick your name to see who you give to:', { name: data.name }) : t("Join our Secret Santa! Pick your name to see who you give to:")} />
+        <ShareLink url={inviteLink(data.group)} label={t("Copy group link")} whatsapp={data.name ? t('Join our Secret Santa, {name}! Pick your name to see who you give to:', { name: data.name }) : t("Join our Secret Santa! Pick your name to see who you give to:")} />
         <div className="flex flex-col gap-2"><div className="flex items-baseline justify-between gap-3"><h3 className="meta">{t('{joined} of {total} joined', { joined, total: data.people.length })}</h3><Button variant="link" size="sm" className="h-11 sm:h-8" onClick={() => go(`g=${data.group}`)}>{t("Join as a participant")}</Button></div>
           <ul className="flex flex-col">{data.people.map(person => <li key={person.id} className="flex flex-wrap items-center gap-3 border-b py-3">
             <span className="min-w-0 flex-1 font-medium">{person.name}</span>
@@ -248,7 +264,7 @@ function Details({ info, locale }: { info: Info; locale: Locale }) {
   const { t } = useTranslation();
   return <div className="flex flex-col gap-5">
     <div className="flex items-end gap-3"><Tree className="festive-sway h-14 w-auto shrink-0" /><div><p className="meta">{t("Secret Santa")}</p>{info.name && <h2 className="mt-1 text-xl font-medium tracking-tight">{info.name}</h2>}</div></div>
-    {(info.budget || info.date) && <dl>{info.budget && <ResultRow label={t("Budget")} value={info.budget} />}{info.date && <ResultRow label={t("Exchange date")} value={day(info.date, locale)} />}</dl>}
+    {(info.budget || info.date) && <dl>{info.budget && <ResultRow label={t("Budget")} value={formatBudget(info.budget, locale)} />}{info.date && <ResultRow label={t("Exchange date")} value={day(info.date, locale)} />}</dl>}
     {info.message && <p className="whitespace-pre-line rounded-xl border p-4 text-sm leading-6">{info.message}</p>}
   </div>;
 }
@@ -372,7 +388,7 @@ function SecretSantaContent() {
   }, [kind, value, addRoom]);
   // The server renders the form; the view for a link is chosen after hydration.
   let view: ReactNode;
-  if (hash === null || !kind || !value) view = <Home draft={values} set={set as Parameters<typeof GroupForm>[0]['set']} rooms={values.rooms} addRoom={addRoom} reset={() => { set('names', ''); set('group', ''); set('budget', ''); set('date', ''); set('message', ''); set('exclusions', []); }} />;
+  if (hash === null || !kind || !value) view = <Home draft={values} set={set as Parameters<typeof GroupForm>[0]['set']} rooms={values.rooms} addRoom={addRoom} reset={() => { set('names', ''); set('group', ''); set('budgetAmount', ''); set('date', ''); set('message', ''); set('exclusions', []); }} />;
   else if (kind === 'a') view = <Organizer key={value} admin={value} addRoom={addRoom} removeRoom={group => set('rooms', rooms => rooms.filter(item => item.group !== group))} />;
   else if (kind === 'g') {
     const room = values.rooms.find(item => item.group === value);

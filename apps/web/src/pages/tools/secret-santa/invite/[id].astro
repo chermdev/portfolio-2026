@@ -1,0 +1,49 @@
+---
+// The invite link people paste in chats: /tools/secret-santa/invite/<group>. Chat apps read this page's preview tags
+// (they never see a #fragment, so the old #g= links all looked alike); people are sent straight on to the app.
+import { localeFromPath, localizePath, translate } from '@portfolio/i18n';
+import { formatBudget } from '@portfolio/calculators';
+import { groupCard } from '../../../../lib/santa-db';
+export const prerender = false;
+const locale = localeFromPath(Astro.url.pathname);
+const t = (key: string, values?: Record<string, string | number>) => translate(key, locale, values);
+const id = Astro.params.id ?? '';
+const group = await groupCard(id);
+const app = `${localizePath('/tools/secret-santa', locale)}#g=${id}`;
+const title = group?.name ? `${group.name} · Secret Santa` : 'Secret Santa';
+const date = group?.date ? new Intl.DateTimeFormat(locale === 'es' ? 'es-MX' : 'en-US', { dateStyle: 'long', timeZone: 'UTC' }).format(Date.parse(`${group.date}T00:00:00Z`)) : '';
+const details = group ? [date, group.budget && formatBudget(group.budget, locale), group.people ? t('{n} people', { n: group.people }) : ''].filter(Boolean).join(' · ') : '';
+const description = [group ? t('You’re invited to a Secret Santa') + '.' : '', t('Pick your name and see who you give to.'), details].filter(Boolean).join(' ');
+// Absolute, on the host that served this page, so preview deployments point at their own image.
+const image = new URL(`/api/santa-og/${locale}/${id}.png`, Astro.url.origin).href;
+const alt = group?.name ? t('Secret Santa invitation: {name}', { name: group.name }) : 'Secret Santa';
+Astro.response.headers.set('cache-control', 'public, max-age=300, s-maxage=300');
+---
+<!doctype html>
+<html lang={locale}>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title} | chermdev</title>
+    <meta name="description" content={description} />
+    <meta name="robots" content="noindex" />
+    <meta property="og:locale" content={locale === 'es' ? 'es_MX' : 'en_US'} />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="chermdev" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={Astro.url.href} />
+    <meta property="og:image" content={image} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:alt" content={alt} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={image} />
+    <meta name="twitter:image:alt" content={alt} />
+    <script is:inline define:vars={{ app }}>location.replace(app);</script>
+  </head>
+  <body><a href={app}>{t('Open the Secret Santa')}</a></body>
+</html>

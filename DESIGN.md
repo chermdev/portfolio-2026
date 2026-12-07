@@ -61,7 +61,7 @@ Keep interface copy direct and specific. Do not invent client projects, testimon
 
 Calculators must show editable assumptions, source dates, formula explanations, and limitations. Money uses tabular figures. Loan totals agree with the downloadable schedule. Never animate calculated numbers.
 
-Open Graph source lives in `apps/web/scripts/generate-og.mjs`, with outputs in `apps/web/public/og`. Run `pnpm og` to regenerate. Use the same Manrope font, palette, and actual sculpture still; inspect both 1200×630 and 400×210. Every indexable page gets canonical, description, large Twitter card, and an absolute OG image URL.
+Open Graph source lives in `apps/web/scripts/generate-og.mjs`, with outputs in `apps/web/public/og`. Run `pnpm og` to regenerate. Use the same Manrope font, palette, and actual sculpture still; inspect both 1200×630 and 400×210. Secret Santa's shared links have their own pages and cards, drawn by `apps/web/src/lib/santa-og.ts` with the same canvas, font and palette plus the tool's gift art: the invite (`/tools/secret-santa/invite/<group>`) is drawn per request with the event name, date, budget and group size, never participant names; the organizer link (`/tools/secret-santa/organize#a=<token>`) has one card for every group, built at build time and marked with the organizer's crown, since its token stays after the `#`. Every indexable page gets canonical, description, large Twitter card, and an absolute OG image URL.
 
 ## Change verification
 
