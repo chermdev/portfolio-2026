@@ -19,6 +19,12 @@ export const schema = (db: postgres.Sql) => ready ??= db.unsafe(`
   create index if not exists santa_people_group on santa_people (group_id);
   create unique index if not exists santa_people_name on santa_people (group_id, lower(name));
   alter table santa_people add column if not exists previews jsonb not null default '{}';
+  -- A 4-digit PIN opens a claimed name on another device. Stored as is: its owner can see it, and anyone reading this
+  -- table already sees the draw. Five wrong tries lock it until the organizer frees the name.
+  alter table santa_people add column if not exists pin text;
+  alter table santa_people add column if not exists pin_attempts int not null default 0;
+  -- Extra devices: each recovery with the PIN adds an access token here; the first device's stays in claim_hash.
+  create table if not exists santa_access (hash text primary key, person_id text not null references santa_people(id) on delete cascade, created_at timestamptz not null default now());
 `).catch(error => { ready = undefined; throw error; });
 
 /** What a group link shows before anyone opens it: the event, never the people or the draw. */

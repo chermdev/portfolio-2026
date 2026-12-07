@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import type postgres from 'postgres';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { sql, schema } from '../../lib/santa-db';
 import { lookup as dnsLookup, type LookupAddress, type LookupOptions } from 'node:dns';
 import { get as httpGet, type IncomingMessage } from 'node:http';
@@ -17,6 +17,8 @@ export const prerender = false;
 
 const token = (bytes: number) => randomBytes(bytes).toString('base64url');
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+const newPin = () => String(randomInt(0, 10_000)).padStart(4, '0');
+const pinAttempts = 5;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 class Problem extends Error { constructor(public code: string, public status = 400) { super(code); } }
 const text = (value: unknown, max: number) => { if (typeof value !== 'string' || value.trim().length > max) throw new Problem('invalid'); return value.trim(); };
@@ -145,15 +147,44 @@ async function handle(db: postgres.Sql, body: Record<string, unknown>) {
   }
   if (action === 'claim') {
     const claim = token(24);
-    const [row] = await db`update santa_people p set claim_hash = ${hash(claim)}, claimed_at = now() from santa_groups g
+    const [row] = await db`update santa_people p set claim_hash = ${hash(claim)}, claimed_at = now(), pin = ${newPin()}, pin_attempts = 0 from santa_groups g
       where p.id = ${id(body.person)} and p.group_id = ${id(body.group)} and g.id = p.group_id and g.expires_at > now() and p.claim_hash is null returning p.id`;
     if (!row) throw new Problem('claimed', 409);
     return { token: claim };
   }
-  if (action === 'me' || action === 'wishes') {
+  if (action === 'recover') {
+    // A taken name, opened on another device with its PIN. Each try is counted before checking, in one statement,
+    // so parallel guesses can't get past the limit.
+    if (typeof body.pin !== 'string' || !/^\d{4}$/.test(body.pin)) throw new Problem('invalid');
+    const [row] = await db`update santa_people p set pin_attempts = pin_attempts + 1 from santa_groups g
+      where p.id = ${id(body.person)} and p.group_id = ${id(body.group)} and g.id = p.group_id and g.expires_at > now()
+        and p.claim_hash is not null and p.pin is not null and p.pin_attempts < ${pinAttempts} returning p.id, p.pin, p.pin_attempts`;
+    if (!row) throw new Problem('locked', 423);
+    if (!timingSafeEqual(Buffer.from(String(row.pin)), Buffer.from(body.pin))) {
+      const left = pinAttempts - Number(row.pin_attempts);
+      throw new Problem(left > 0 ? `wrong_pin:${left}` : 'locked', left > 0 ? 403 : 423);
+    }
+    const access = token(24);
+    await db.begin(async tx => {
+      await tx`update santa_people set pin_attempts = 0 where id = ${row.id}`;
+      await tx`insert into santa_access ${tx({ hash: hash(access), person_id: row.id })}`;
+    });
+    return { token: access };
+  }
+  if (action === 'me' || action === 'wishes' || action === 'pin') {
+    const key = hash(text(body.token, 64));
     const [me] = await db`select p.*, g.name as group_name, g.budget, g.exchange_date, g.message, g.drawn_at from santa_people p join santa_groups g on g.id = p.group_id
-      where p.claim_hash = ${hash(text(body.token, 64))} and g.expires_at > now()`;
+      where (p.claim_hash = ${key} or p.id = (select person_id from santa_access where hash = ${key})) and g.expires_at > now()`;
     if (!me) throw new Problem('not_found', 404);
+    if (action === 'pin') {
+      // A new PIN: the one typed (4 digits), or a random one. Either way the failed tries start over.
+      const pin = body.pin === undefined ? newPin() : typeof body.pin === 'string' && /^\d{4}$/.test(body.pin) ? body.pin : null;
+      if (!pin) throw new Problem('invalid');
+      await db`update santa_people set pin = ${pin}, pin_attempts = 0 where id = ${me.id}`;
+      return { pin };
+    }
+    // Names claimed before PINs existed get one the first time their owner opens the gift.
+    if (!me.pin) { me.pin = newPin(); await db`update santa_people set pin = ${me.pin} where id = ${me.id}`; }
     if (action === 'wishes') {
       if (!Array.isArray(body.wishes) || body.wishes.length > santaLimits.wishes) throw new Problem('invalid');
       const wishes = body.wishes.map(wish => text(wish, santaLimits.wish)).filter(Boolean);
@@ -165,7 +196,7 @@ async function handle(db: postgres.Sql, body: Record<string, unknown>) {
       return { wishes, previews };
     }
     const [receiver] = await db`select name, wishes, previews from santa_people where id = ${me.receiver_id}`;
-    return { ...groupInfo({ ...me, name: me.group_name }), group: me.group_id, me: { name: me.name, wishes: me.wishes, previews: me.previews }, receiver: receiver ?? null };
+    return { ...groupInfo({ ...me, name: me.group_name }), group: me.group_id, me: { name: me.name, wishes: me.wishes, previews: me.previews, pin: me.pin }, receiver: receiver ?? null };
   }
   // Everything below needs the organizer's token.
   const [g] = await db`select * from santa_groups where admin_hash = ${hash(text(body.admin, 64))} and expires_at > now()`;
@@ -175,7 +206,11 @@ async function handle(db: postgres.Sql, body: Record<string, unknown>) {
     return { ...groupInfo(g), group: g.id, exclusions: g.exclusions, people };
   }
   if (action === 'unclaim') {
-    await db`update santa_people set claim_hash = null, claimed_at = null where id = ${id(body.person)} and group_id = ${g.id}`;
+    // Every device loses access, and the PIN goes too: whoever picks the name next gets a new one.
+    await db.begin(async tx => {
+      await tx`update santa_people set claim_hash = null, claimed_at = null, pin = null, pin_attempts = 0 where id = ${id(body.person)} and group_id = ${g.id}`;
+      await tx`delete from santa_access where person_id in (select id from santa_people where id = ${id(body.person)} and group_id = ${g.id})`;
+    });
     return { ok: true };
   }
   if (action === 'update') {

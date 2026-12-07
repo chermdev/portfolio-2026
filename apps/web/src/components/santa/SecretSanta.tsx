@@ -1,9 +1,10 @@
 import { LocaleProvider, useTranslation } from '@portfolio/i18n/react';
 import { type Locale } from '@portfolio/i18n';
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Check, Copy, Crown, Eye, EyeOff, Gift as GiftIcon, Pencil, Plus, Send, ShieldCheck, Trash2, UserRoundX, X } from 'lucide-react';
+import { Check, Copy, Crown, Eye, EyeOff, Gift as GiftIcon, KeyRound, Pencil, Plus, RefreshCw, Send, ShieldCheck, Trash2, UserRoundX, X } from 'lucide-react';
 import { Button } from '@portfolio/ui/components/button';
 import { Input } from '@portfolio/ui/components/input';
+import { InputOTP, InputOTPGroup, InputOTPSlot } from '@portfolio/ui/components/input-otp';
 import { Textarea } from '@portfolio/ui/components/textarea';
 import { Field, FieldGroup, FieldLabel, FieldDescription, FieldError } from '@portfolio/ui/components/field';
 import { Alert, AlertTitle, AlertDescription } from '@portfolio/ui/components/alert';
@@ -18,7 +19,7 @@ type Info = { name: string; budget: string; date: string; message: string; drawn
 type Person = { id: string; name: string; claimed: boolean; wishes?: number };
 type Previews = Record<string, LinkPreview | null>;
 type WishList = { name: string; wishes: string[]; previews?: Previews };
-type Me = Info & { group: string; me: WishList; receiver: WishList | null };
+type Me = Info & { group: string; me: WishList & { pin: string }; receiver: WishList | null };
 type Admin = Info & { group: string; exclusions: string[][]; people: Person[] };
 type Draft = { names: string; group: string; budgetAmount: string; budgetCurrency: string; date: string; message: string; exclusions: SantaExclusion[] };
 
@@ -38,6 +39,7 @@ function useErrors() {
     claimed: t("Someone already chose that name. If it’s you on another device, open your personal link, or ask the organizer to free your name."),
     impossible: t("With these exclusions, no draw works. Remove a group or add more people."),
     unavailable: t("Secret Santa isn’t connected to its database yet. Try again later."),
+    locked: t("Too many wrong tries. Ask the organizer to free your name, then pick it again."),
   } as Record<string, string>)[code] ?? t("Something went wrong. Check your connection and try again.");
 }
 const intl = (locale: Locale) => locale === 'es' ? 'es-MX' : 'en-US';
@@ -231,6 +233,7 @@ function Join({ group, addRoom }: { group: string; addRoom: (room: SantaRoom) =>
   const { t, locale } = useTranslation();
   const message = useErrors();
   const [data, setData] = useState<(Info & { people: Person[] }) | null>(null), [error, setError] = useState(''), [claimError, setClaimError] = useState(''), [choice, setChoice] = useState<Person | null>(null), [typed, setTyped] = useState('');
+  const [taken, setTaken] = useState<Person | null>(null), [pin, setPin] = useState(''), [pinError, setPinError] = useState(''), [checking, setChecking] = useState(false);
   const load = useCallback(() => api<Info & { people: Person[] }>({ action: 'group', group }).then(setData).catch(err => setError(message(err.message))), [group]);
   useEffect(() => { void load(); }, [load]);
   if (error) return <Single><Problem title={t("Can’t open this Secret Santa")}>{error}</Problem></Single>;
@@ -242,19 +245,41 @@ function Join({ group, addRoom }: { group: string; addRoom: (room: SantaRoom) =>
       celebrate();
     } catch (err) { setChoice(null); setClaimError(message((err as Error).message)); await load(); }
   }
+  // A taken name on a new device: its PIN gives this browser its own access, without signing out the other one.
+  async function recover(person: Person, value: string) {
+    setChecking(true); setPinError('');
+    try {
+      const { token } = await api<{ token: string }>({ action: 'recover', group, person: person.id, pin: value });
+      addRoom({ group, title: data!.name, admin: '', token });
+      celebrate();
+    } catch (err) {
+      const code = (err as Error).message, left = Number(code.split(':')[1]);
+      setPin(''); setPinError(code.startsWith('wrong_pin') ? (left === 1 ? t("Wrong PIN. 1 try left.") : t('Wrong PIN. {n} tries left.', { n: left })) : message(code));
+    } finally { setChecking(false); }
+  }
   return <div className="tool-workspace">
     <aside className="tool-pane-inputs" aria-label={t("Details")}><Details info={data} locale={locale} /></aside>
     <section className="tool-pane-result" aria-label={t("Pick your name")}>
       <div className="flex flex-col gap-6">
         <div className="flex items-end gap-4"><Snowman className="h-16 w-auto shrink-0" /><div><h2 className="text-xl font-medium tracking-tight">{t("Who are you?")}</h2><p className="text-sm leading-6 text-muted-foreground">{t("Pick your own name. Only you will see who you give to.")}</p></div></div>
-        <ul className="grid gap-2 @xl:grid-cols-2">{data.people.map(person => <li key={person.id}><Button variant="outline" className="h-auto min-h-12 w-full justify-between whitespace-normal py-2" disabled={person.claimed} onClick={() => { setTyped(''); setChoice(person); }}><span className="font-medium">{person.name}</span>{person.claimed && <span className="meta">{t("Taken")}</span>}</Button></li>)}</ul>
+        <ul className="grid gap-2 @xl:grid-cols-2">{data.people.map(person => <li key={person.id}><Button variant="outline" className="h-auto min-h-12 w-full justify-between whitespace-normal py-2" onClick={() => { if (person.claimed) { setPin(''); setPinError(''); setTaken(person); } else { setTyped(''); setChoice(person); } }}><span className={person.claimed ? 'font-medium text-muted-foreground' : 'font-medium'}>{person.name}</span>{person.claimed && <span className="meta flex items-center gap-1"><KeyRound aria-hidden="true" size={14} />{t("Taken")}</span>}</Button></li>)}</ul>
         {claimError && <Problem title={t("Couldn’t pick that name")}>{claimError}</Problem>}
         <AlertDialog open={!!choice} onOpenChange={open => !open && setChoice(null)}>
           <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{t('Are you {name}?', { name: choice?.name ?? '' })}</AlertDialogTitle><AlertDialogDescription>{t("This name becomes yours on this device. Picking someone else’s name would spoil their surprise.")}</AlertDialogDescription></AlertDialogHeader>
             {/* Typing the name makes people read which name they picked, instead of tapping through. */}
             <TextField label={t("Type your name to confirm")} hint={t("Capital letters and accents don’t matter.")}>{(id, describedBy) => <Input id={id} value={typed} autoComplete="off" autoCapitalize="words" autoFocus onChange={event => setTyped(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && choice && sameName(typed, choice.name)) void claim(choice); }} aria-describedby={describedBy} />}</TextField>
             <AlertDialogFooter><AlertDialogCancel>{t("Go back")}</AlertDialogCancel><AlertDialogAction disabled={!choice || !sameName(typed, choice.name)} onClick={() => choice && claim(choice)}>{t('Yes, I’m {name}', { name: choice?.name ?? '' })}</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
-        <Note>{t("If your name is taken and you didn’t pick it, ask the organizer to free it.")}</Note>
+        <AlertDialog open={!!taken} onOpenChange={open => !open && setTaken(null)}>
+          <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{t('Are you {name}?', { name: taken?.name ?? '' })}</AlertDialogTitle><AlertDialogDescription>{t("This name was picked on another device. Type your PIN to open your gift here too.")}</AlertDialogDescription></AlertDialogHeader>
+            <div className="flex flex-col items-center gap-2">
+              <InputOTP maxLength={4} pattern="^[0-9]*$" inputMode="numeric" autoFocus value={pin} disabled={checking} aria-label={t("PIN")} onChange={value => { setPin(value); setPinError(''); }} onComplete={(value: string) => taken && recover(taken, value)}>
+                <InputOTPGroup>{[0, 1, 2, 3].map(i => <InputOTPSlot key={i} index={i} className="size-12 text-lg" aria-invalid={!!pinError} />)}</InputOTPGroup>
+              </InputOTP>
+              {pinError && <p role="alert" className="text-center text-sm text-destructive">{pinError}</p>}
+            </div>
+            <PinHelp />
+            <AlertDialogFooter><AlertDialogCancel>{t("Go back")}</AlertDialogCancel><Button disabled={pin.length < 4 || checking} onClick={() => taken && recover(taken, pin)}><GiftIcon aria-hidden="true" /> {t("Open my gift")}</Button></AlertDialogFooter></AlertDialogContent></AlertDialog>
+        <Note>{t("Is your name taken? Tap it and type your PIN. If you didn’t pick it, ask the organizer to free it.")}</Note>
       </div>
     </section>
   </div>;
@@ -316,6 +341,47 @@ function Wishes({ token, initial, initialPreviews }: { token: string; initial: s
   </div>;
 }
 
+/** Where to find the PIN, with a picture of the "Your PIN" panel (public/santa/pin-help-*.webp; retake it if that panel changes). */
+function PinHelp() {
+  const { t, locale } = useTranslation();
+  return <details className="group rounded-xl border p-3 text-sm">
+    <summary className="cursor-pointer font-medium">{t("Where’s my PIN?")}</summary>
+    <div className="mt-3 flex flex-col gap-3">
+      <p className="text-xs leading-5 text-muted-foreground">{t("On the device where you picked your name, open this Secret Santa and look for “Your PIN”, under your wish list. Tap the eye to see it.")}</p>
+      <img src={`/santa/pin-help-${locale}.webp`} width={636} height={992} alt={t("The “Your PIN” panel, under the wish list, with the eye button that shows the PIN.")} className="mx-auto h-auto w-full max-w-60 rounded-lg border" loading="lazy" />
+    </div>
+  </details>;
+}
+
+/** The person's PIN, for opening their gift on another device: hidden until asked for, editable, or replaced by a random one. */
+function PinPanel({ token, initial }: { token: string; initial: string }) {
+  const { t } = useTranslation();
+  const message = useErrors();
+  const [pin, setPin] = useState(initial), [shown, setShown] = useState(false), [editing, setEditing] = useState(false), [draft, setDraft] = useState(''), [status, setStatus] = useState(''), [error, setError] = useState('');
+  async function save(next?: string) {
+    setStatus(t("Saving…")); setError('');
+    try { const result = await api<{ pin: string }>({ action: 'pin', token, ...(next ? { pin: next } : {}) }); setPin(result.pin); setShown(true); setEditing(false); setStatus(t("PIN updated")); }
+    catch (err) { setStatus(''); setError(message((err as Error).message)); }
+  }
+  return <div className="flex flex-col gap-2 pt-2">
+    <div className="flex items-baseline justify-between gap-3"><p className="flex items-center gap-1.5 text-sm font-medium"><KeyRound aria-hidden="true" size={16} /> {t("Your PIN")}</p><span className="meta" aria-live="polite">{status}</span></div>
+    <p className="text-xs leading-5 text-muted-foreground">{t("To open your gift on another device, pick your name there and type this PIN.")}</p>
+    {editing ? <div className="flex flex-wrap items-center gap-2">
+      <InputOTP maxLength={4} pattern="^[0-9]*$" inputMode="numeric" autoFocus value={draft} aria-label={t("New 4-digit PIN")} onChange={setDraft} onComplete={(value: string) => save(value)}>
+        <InputOTPGroup>{[0, 1, 2, 3].map(i => <InputOTPSlot key={i} index={i} className="size-11 text-base" />)}</InputOTPGroup>
+      </InputOTP>
+      <Button variant="ghost" size="icon" className="size-11" aria-label={t("Save PIN")} disabled={draft.length < 4} onClick={() => save(draft)}><Check aria-hidden="true" /></Button>
+      <Button variant="ghost" size="icon" className="size-11" aria-label={t("Cancel")} onClick={() => setEditing(false)}><X aria-hidden="true" /></Button>
+    </div> : <div className="flex items-center gap-1">
+      <span className="min-w-[5ch] font-mono text-2xl tracking-[0.3em] tabular-nums" aria-label={shown ? undefined : t("PIN hidden")}>{shown ? pin : '••••'}</span>
+      <Button variant="ghost" size="icon" className="size-11" aria-label={shown ? t("Hide PIN") : t("Show PIN")} aria-pressed={shown} onClick={() => setShown(!shown)}>{shown ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}</Button>
+      <Button variant="ghost" size="icon" className="size-11" aria-label={t("Edit PIN")} onClick={() => { setDraft(''); setEditing(true); setStatus(''); }}><Pencil aria-hidden="true" /></Button>
+      <Button variant="ghost" size="icon" className="size-11" aria-label={t("New random PIN")} onClick={() => save()}><RefreshCw aria-hidden="true" /></Button>
+    </div>}
+    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+  </div>;
+}
+
 function Participant({ token, forget }: { token: string; forget: () => void }) {
   const { t, locale } = useTranslation();
   const message = useErrors();
@@ -336,6 +402,7 @@ function Participant({ token, forget }: { token: string; forget: () => void }) {
         <p className="text-sm">{t('You are {name}.', { name: data.me.name })}</p>
         <p className="text-xs leading-5 text-muted-foreground">{t("Your access is saved in this browser. To open it on another device, copy your personal link. Don’t share it: it shows who you give to.")}</p>
         <ShareLink url={link(`p=${token}`)} label={t("Copy my personal link")} />
+        <PinPanel token={token} initial={data.me.pin} />
       </div>
     </aside>
     <section className="tool-pane-result" aria-label={t("Your gift")}>
