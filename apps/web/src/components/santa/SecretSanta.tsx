@@ -12,8 +12,8 @@ import { AlertDialog, AlertDialogTrigger, AlertDialogContent, AlertDialogHeader,
 import { drawNames, parseNames, parseWishes, duplicateNames, sameName, sameRoster, santaLimits, wishLink, parseBudget, formatBudget, santaCurrencies, type LinkPreview } from '@portfolio/calculators';
 import { NumberField, Settings, ResultRow } from '../calculators/Fields';
 import { ToggleGroup, ToggleGroupItem } from '@portfolio/ui/components/toggle-group';
-import { useSecretSantaStore, useHydrateCalculator, type SantaRoom, type SantaExclusion } from '../../stores/calculators';
-import { Gift, Scene, Snowfall, Tree, Santa, Snowman, celebrate } from './Art';
+import { useSecretSantaStore, type SantaRoom, type SantaExclusion } from '../../stores/calculators';
+import { Gift, Scene, Snowfall, Tree, Santa, Snowman, SantaLoader, celebrate } from './Art';
 
 type Info = { name: string; budget: string; date: string; message: string; drawnAt: string };
 type Person = { id: string; name: string; claimed: boolean; wishes?: number; locked?: boolean };
@@ -184,7 +184,7 @@ function Organizer({ admin, addRoom, removeRoom }: { admin: string; addRoom: (ro
   const load = useCallback(() => api<Admin>({ action: 'admin', admin }).then(result => { setData(result); addRoom({ group: result.group, title: result.name, admin, token: '' }); }).catch(err => setError(message(err.message))), [admin]);
   useEffect(() => { void load(); }, [load]);
   if (error) return <Single><Problem title={t("Can’t open this Secret Santa")}>{error}</Problem></Single>;
-  if (!data) return <Single><p className="text-muted-foreground">{t("Loading…")}</p></Single>;
+  if (!data) return <SantaSkeleton />;
   const joined = data.people.filter(person => person.claimed).length;
   async function save() {
     if (!editing) return;
@@ -251,7 +251,7 @@ function Join({ group, addRoom }: { group: string; addRoom: (room: SantaRoom) =>
   const load = useCallback(() => api<Info & { people: Person[] }>({ action: 'group', group }).then(setData).catch(err => setError(message(err.message))), [group]);
   useEffect(() => { void load(); }, [load]);
   if (error) return <Single><Problem title={t("Can’t open this Secret Santa")}>{error}</Problem></Single>;
-  if (!data) return <Single><p className="text-muted-foreground">{t("Loading…")}</p></Single>;
+  if (!data) return <SantaSkeleton />;
   async function claim(person: Person) {
     try {
       const { token } = await api<{ token: string }>({ action: 'claim', group, person: person.id });
@@ -407,7 +407,7 @@ function Participant({ token, forget }: { token: string; forget: () => void }) {
   const gift = useRef<HTMLDivElement>(null);
   useEffect(() => { api<Me>({ action: 'me', token }).then(setData).catch(err => setError(err.message)); }, [token]);
   if (error) return <Single><Problem title={t("Can’t open your gift")}>{error === 'not_found' ? t("Your access to this Secret Santa ended: the organizer may have freed your name, changed the people, or deleted it.") : message(error)}</Problem>{error === 'not_found' && <Button variant="outline" className="mt-4 self-start" onClick={forget}>{t("Pick my name again")}</Button>}</Single>;
-  if (!data) return <Single><p className="text-muted-foreground">{t("Loading…")}</p></Single>;
+  if (!data) return <SantaSkeleton />;
   return <div className="tool-workspace">
     <aside className="tool-pane-inputs" aria-label={t("Details")}>
       <Details info={data} locale={locale} />
@@ -453,14 +453,28 @@ function Receiver({ person, hidden }: { person: WishList; hidden: boolean }) {
   </>;
 }
 
+/** Shown while a link's view loads: a Christmas character that keeps changing, and no actions that don't apply yet. */
+function SantaSkeleton() {
+  const { t } = useTranslation();
+  return <div className="tool-workspace" role="status" aria-busy="true">
+    <section className="tool-pane-result flex min-h-96 flex-col items-center justify-center gap-3 lg:col-span-full"><SantaLoader className="size-44" /><p className="meta">{t("Loading…")}</p></section>
+  </div>;
+}
+
 const Single = ({ children }: { children: ReactNode }) => <div className="tool-workspace"><section className="tool-pane-result flex flex-col lg:col-span-full"><div className="flex max-w-prose flex-col">{children}<a className="text-link mt-6 text-sm" href={location.pathname}>{useTranslation().t("Start a new Secret Santa")}</a></div></section></div>;
 
 function SecretSantaContent() {
   const store = useSecretSantaStore;
-  useHydrateCalculator(store);
   const { values, set } = store();
   const [hash, setHash] = useState<string | null>(null);
-  useEffect(() => { const read = () => setHash(location.hash.slice(1)); read(); addEventListener('hashchange', read); return () => removeEventListener('hashchange', read); }, []);
+  // The view is picked only after this browser's saved Secret Santas are read, so someone who already picked a name
+  // never sees "Who are you?" first.
+  useEffect(() => {
+    const read = () => setHash(location.hash.slice(1));
+    void Promise.resolve(store.persist.rehydrate()).then(read);
+    addEventListener('hashchange', read);
+    return () => removeEventListener('hashchange', read);
+  }, [store]);
   const addRoom = useCallback((room: SantaRoom) => set('rooms', rooms => {
     const existing = rooms.find(item => item.group === room.group);
     const merged = { group: room.group, title: room.title || existing?.title || '', admin: room.admin || existing?.admin || '', token: room.token || existing?.token || '' };
@@ -472,14 +486,17 @@ function SecretSantaContent() {
     if (kind !== 'p' || !value) return;
     api<Me>({ action: 'me', token: value }).then(me => { addRoom({ group: me.group, title: me.name, admin: '', token: value }); history.replaceState(null, '', `#g=${me.group}`); setHash(`g=${me.group}`); }).catch(() => setHash('g=missing'));
   }, [kind, value, addRoom]);
-  // The server renders the form; the view for a link is chosen after hydration.
+  // The server renders the form (the page without a link). With a link, an inline script on the page marks <html>
+  // with data-santa-link before anything paints, so a skeleton shows instead until the link's view is ready.
+  const home = () => <Home draft={values} set={set as Parameters<typeof GroupForm>[0]['set']} rooms={values.rooms} addRoom={addRoom} reset={() => { set('names', ''); set('group', ''); set('budgetAmount', ''); set('date', ''); set('message', ''); set('exclusions', []); }} />;
   let view: ReactNode;
-  if (hash === null || !kind || !value) view = <Home draft={values} set={set as Parameters<typeof GroupForm>[0]['set']} rooms={values.rooms} addRoom={addRoom} reset={() => { set('names', ''); set('group', ''); set('budgetAmount', ''); set('date', ''); set('message', ''); set('exclusions', []); }} />;
+  if (hash === null) view = <><div className="contents [[data-santa-link]_&]:hidden">{home()}</div><div className="hidden [[data-santa-link]_&]:contents"><SantaSkeleton /></div></>;
+  else if (!kind || !value) view = home();
   else if (kind === 'a') view = <Organizer key={value} admin={value} addRoom={addRoom} removeRoom={group => set('rooms', rooms => rooms.filter(item => item.group !== group))} />;
   else if (kind === 'g') {
     const room = values.rooms.find(item => item.group === value);
     view = room?.token ? <Participant key={room.token} token={room.token} forget={() => set('rooms', rooms => rooms.map(item => item.group === value ? { ...item, token: '' } : item))} /> : <Join key={value} group={value} addRoom={addRoom} />;
-  } else view = <Single><p className="text-muted-foreground">…</p></Single>;
+  } else view = <SantaSkeleton />;
   return <>{hash !== null && <Snowfall />}{view}</>;
 }
 
