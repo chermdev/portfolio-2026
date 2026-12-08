@@ -51,6 +51,8 @@ const clean = (value = '') => decode(value).replace(/\s+/g, ' ').trim();
  * Every pattern is bounded (no `[^>]*` that can run to the end of the input), so hostile HTML can't pin the CPU.
  */
 export function parsePreview(html: string, pageUrl: string): LinkPreview | null {
+  // A bot check (Amazon's captcha for server IPs, Cloudflare's challenge) is not the page: no preview rather than its title.
+  if (/validateCaptcha|api-services-support@amazon|cf-chl-|<title>\s*(?:Just a moment|Attention Required)/i.test(html.slice(0, 50_000))) return null;
   const headEnd = html.indexOf('</head>');
   const head = html.slice(0, Math.min(headEnd >= 0 ? headEnd : html.length, 300_000));
   const meta: Record<string, string> = {};
@@ -70,6 +72,13 @@ export function parsePreview(html: string, pageUrl: string): LinkPreview | null 
   if (!title && !image) return null;
   return { title, image, site: (meta['og:site_name'] || page.hostname.replace(/^www\./, '')).slice(0, 60) };
 }
+
+/**
+ * True when a stored preview has something worth showing: an image, or a title that is more than the site's own name
+ * (a blocked page often answers with just "Amazon.com.mx"). Otherwise the wish shows the plain link card.
+ */
+export const usefulPreview = (preview: LinkPreview | null | undefined): preview is LinkPreview =>
+  !!preview && (!!preview.image || (!!preview.title && !/^[\w-]+(\.[\w-]+)+$/.test(preview.title.trim()) && preview.title.trim().toLowerCase() !== preview.site.toLowerCase()));
 
 /** Amazon sends Open Graph tags only to chat apps' crawlers; anyone else gets the product photo as <img id="landingImage">. */
 function amazonPhoto(html: string) {

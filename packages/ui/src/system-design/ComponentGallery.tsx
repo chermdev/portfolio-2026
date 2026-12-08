@@ -59,6 +59,7 @@ import * as Sheet from "@portfolio/ui/components/sheet";
 import * as Sidebar from "@portfolio/ui/components/sidebar";
 import * as Skeleton from "@portfolio/ui/components/skeleton";
 import * as Slider from "@portfolio/ui/components/slider";
+import * as Sortable from "@portfolio/ui/components/sortable";
 import * as Sonner from "@portfolio/ui/components/sonner";
 import * as Spinner from "@portfolio/ui/components/spinner";
 import * as Switch from "@portfolio/ui/components/switch";
@@ -68,7 +69,17 @@ import * as Textarea from "@portfolio/ui/components/textarea";
 import * as Toggle from "@portfolio/ui/components/toggle";
 import * as ToggleGroup from "@portfolio/ui/components/toggle-group";
 import * as Tooltip from "@portfolio/ui/components/tooltip";
-export const componentNames = ["accordion", "alert", "alert-dialog", "aspect-ratio", "attachment", "avatar", "badge", "breadcrumb", "bubble", "button", "button-group", "calendar", "card", "carousel", "chart", "checkbox", "collapsible", "combobox", "command", "context-menu", "dialog", "direction", "drawer", "dropdown-menu", "empty", "field", "form", "hover-card", "input", "input-group", "input-otp", "item", "kbd", "label", "marker", "menubar", "message", "message-scroller", "native-select", "navigation-menu", "number-input", "pagination", "popover", "progress", "radio-group", "resizable", "scroll-area", "select", "separator", "sheet", "sidebar", "skeleton", "slider", "sonner", "spinner", "switch", "table", "tabs", "textarea", "toggle", "toggle-group", "tooltip"];
+export const componentNames = ["accordion", "alert", "alert-dialog", "aspect-ratio", "attachment", "avatar", "badge", "breadcrumb", "bubble", "button", "button-group", "calendar", "card", "carousel", "chart", "checkbox", "collapsible", "combobox", "command", "context-menu", "dialog", "direction", "drawer", "dropdown-menu", "empty", "field", "form", "hover-card", "input", "input-group", "input-otp", "item", "kbd", "label", "marker", "menubar", "message", "message-scroller", "native-select", "navigation-menu", "number-input", "pagination", "popover", "progress", "radio-group", "resizable", "scroll-area", "select", "separator", "sheet", "sidebar", "skeleton", "slider", "sortable", "sonner", "spinner", "switch", "table", "tabs", "textarea", "toggle", "toggle-group", "tooltip"];
+/** Hold (touch) or drag a few pixels (mouse) to reorder; Space and the arrow keys work too. */
+function SortableDemo() {
+  const { t } = useTranslation();
+  const [items, setItems] = useState(() => [t("Headphones"), t("Cookbook"), t("Christmas mug")].map((label, id) => ({ id: id + 1, label })));
+  return <Sortable.Sortable value={items} getItemValue={item => item.id} getItemLabel={item => item.label} onValueChange={setItems}>
+    <Sortable.SortableContent asChild><ul className="flex w-full max-w-sm flex-col gap-1">{items.map(item => <Sortable.SortableItem key={item.id} value={item.id} asHandle asChild className="flex touch-manipulation items-center gap-2 rounded-lg px-2 py-2 text-sm [-webkit-touch-callout:none] hover:bg-secondary/60 data-dragging:opacity-40"><li>{item.label}</li></Sortable.SortableItem>)}</ul></Sortable.SortableContent>
+    <Sortable.SortableOverlay>{({ value }) => <div className="rounded-lg bg-background px-2 py-2 text-sm shadow-lg ring-1 ring-border">{items.find(item => item.id === value)?.label}</div>}</Sortable.SortableOverlay>
+  </Sortable.Sortable>;
+}
+
 function Demo({ name }: { name: string }) {
   const { t, locale } = useTranslation();
   const [count, setCount] = useState(1);
@@ -129,6 +140,7 @@ function Demo({ name }: { name: string }) {
     case "sidebar": return <div className="relative h-64 w-full overflow-hidden rounded-xl border"><Sidebar.SidebarProvider className="min-h-0"><Sidebar.Sidebar collapsible="none"><Sidebar.SidebarContent><Sidebar.SidebarGroup><Sidebar.SidebarGroupLabel> {t("Explore")} </Sidebar.SidebarGroupLabel><Sidebar.SidebarMenu><Sidebar.SidebarMenuItem><Sidebar.SidebarMenuButton asChild><a href="/tools"> {t("Tools")} </a></Sidebar.SidebarMenuButton></Sidebar.SidebarMenuItem></Sidebar.SidebarMenu></Sidebar.SidebarGroup></Sidebar.SidebarContent></Sidebar.Sidebar></Sidebar.SidebarProvider></div>;
     case "skeleton": return <div className="flex w-full items-center gap-4"><Skeleton.Skeleton className="size-12 rounded-full" /><div className="flex flex-1 flex-col gap-3"><Skeleton.Skeleton className="h-4 w-3/4" /><Skeleton.Skeleton className="h-4 w-1/2" /></div></div>;
     case "slider": return <Slider.Slider defaultValue={[20]} min={10} max={95} step={5} aria-label={t("Down payment example")} />;
+    case "sortable": return <SortableDemo />;
     case "sonner": return <Button.Button onClick={() => toast.success(t("Example saved"), {description:t("A clear, quiet confirmation.")})}> {t("Show toast")} </Button.Button>;
     case "spinner": return <div className="flex items-center gap-3"><Spinner.Spinner /><span> {t("Loading example…")} </span></div>;
     case "switch": return <div className="flex items-center gap-3"><Switch.Switch id="gallery-switch" /><Label.Label htmlFor="gallery-switch"> {t("Include international fees")} </Label.Label></div>;
@@ -147,6 +159,6 @@ export default function ComponentGallery({ locale = 'en' }: { locale?: Locale })
   const [query, setQuery] = useState('');
   return <LocaleProvider locale={locale}><Tooltip.TooltipProvider><Sonner.Toaster /><div className="grid gap-8 md:grid-cols-4">
     <aside className="flex flex-col gap-4"><Label.Label htmlFor="component-search">{t("Find a component")}</Label.Label><Input.Input id="component-search" placeholder={t("Search components…")} value={query} onChange={event => setQuery(event.target.value)} /><ScrollArea.ScrollArea className="h-96 rounded-xl border p-2"><div className="flex flex-col gap-1">{componentNames.filter(name => name.includes(query.toLowerCase())).map(name => <Button.Button key={name} variant={name===selected?'secondary':'ghost'} className="justify-start" static onClick={() => setSelected(name)} aria-pressed={name===selected}>{name}</Button.Button>)}</div></ScrollArea.ScrollArea><p className="text-xs leading-6 text-muted-foreground">{componentNames.length} {t("installed components. Questionnaire is unavailable in the upstream registry for this style.")}</p></aside>
-    <section id="component-preview" className="min-w-0 md:col-span-3"><div className="mb-6 flex flex-wrap items-center justify-between gap-4"><h2 className="subheading">{selected}</h2><a className="text-link" href={`https://ui.shadcn.com/docs/components/radix/${selected}`}>{t("Component documentation")} <ArrowUpRight aria-hidden="true" size={16} strokeWidth={1.5} /></a></div><div className="flex min-h-80 items-center justify-center rounded-2xl border bg-card p-6 sm:p-10"><Demo key={selected} name={selected} /></div><p className="mt-5 text-sm leading-7 text-muted-foreground">{t("Try hover, focus, keyboard, and open states. Use the site theme switch to inspect both palettes. Import from")} <code>@portfolio/ui/components/{selected}</code>.</p></section>
+    <section id="component-preview" className="min-w-0 md:col-span-3"><div className="mb-6 flex flex-wrap items-center justify-between gap-4"><h2 className="subheading">{selected}</h2><a className="text-link" href={selected === 'sortable' ? 'https://diceui.com/docs/components/sortable' : `https://ui.shadcn.com/docs/components/radix/${selected}`}>{t("Component documentation")} <ArrowUpRight aria-hidden="true" size={16} strokeWidth={1.5} /></a></div><div className="flex min-h-80 items-center justify-center rounded-2xl border bg-card p-6 sm:p-10"><Demo key={selected} name={selected} /></div><p className="mt-5 text-sm leading-7 text-muted-foreground">{t("Try hover, focus, keyboard, and open states. Use the site theme switch to inspect both palettes. Import from")} <code>@portfolio/ui/components/{selected}</code>.</p></section>
   </div></Tooltip.TooltipProvider></LocaleProvider>;
 }

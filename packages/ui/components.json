@@ -3,7 +3,12 @@
   "style": "new-york",
   "rsc": false,
   "tsx": true,
-  "tailwind": { "config": "", "css": "src/styles.css", "baseColor": "neutral", "cssVariables": true },
+  "tailwind": {
+    "config": "",
+    "css": "src/styles.css",
+    "baseColor": "neutral",
+    "cssVariables": true
+  },
   "iconLibrary": "lucide",
   "aliases": {
     "components": "@portfolio/ui/components",
@@ -11,5 +16,8 @@
     "ui": "@portfolio/ui/components",
     "lib": "@portfolio/ui/lib",
     "hooks": "@portfolio/ui/hooks"
+  },
+  "registries": {
+    "@diceui": "https://diceui.com/r/{style}/{name}.json"
   }
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { drawNames, parseNames, duplicateNames, parseWishes, sameRoster, wishLink, parsePreview, sameName, parseBudget, formatBudget } from './secret-santa.ts';
+import { drawNames, parseNames, duplicateNames, parseWishes, sameRoster, wishLink, parsePreview, sameName, parseBudget, formatBudget, usefulPreview } from './secret-santa.ts';
 const valid = (names: string[], receivers: string[] | null, pairs: [string, string][] = []) => {
   assert.ok(receivers);
   assert.deepEqual([...receivers].sort(), [...names].sort(), 'everyone receives exactly once');
@@ -104,4 +104,15 @@ test('budgets read and print the same everywhere', () => {
   assert.equal(formatBudget('500 MXN', 'es'), '$500 MXN');
   assert.equal(formatBudget('1250.5 USD', 'en'), '$1,250.50 USD');
   assert.equal(formatBudget('algo bonito'), 'algo bonito');
+});
+
+test('bot-check pages and bare site names are not previews', () => {
+  const captcha = '<html><head><title>Amazon.com.mx</title></head><body><form action="/errors/validateCaptcha">Type the characters you see</form></body></html>';
+  assert.equal(parsePreview(captcha, 'https://www.amazon.com.mx/dp/B0H6QNJKXN'), null);
+  assert.equal(parsePreview('<title>Just a moment...</title><div id="cf-chl-widget"></div>', 'https://shop.test/'), null);
+  assert.equal(usefulPreview({ title: 'Amazon.com.mx', image: '', site: 'amazon.com.mx' }), false);
+  assert.equal(usefulPreview({ title: 'GitHub', image: '', site: 'GitHub' }), false);
+  assert.equal(usefulPreview({ title: 'Pijama de algodón', image: '', site: 'amazon.com.mx' }), true);
+  assert.equal(usefulPreview({ title: 'Amazon.com.mx', image: 'data:image/jpeg;base64,x', site: 'amazon.com.mx' }), true);
+  assert.equal(usefulPreview(null), false);
 });

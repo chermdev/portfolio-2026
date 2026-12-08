@@ -1,15 +1,16 @@
 import { LocaleProvider, useTranslation } from '@portfolio/i18n/react';
 import { type Locale } from '@portfolio/i18n';
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Check, Copy, Crown, Eye, EyeOff, Gift as GiftIcon, GripVertical, KeyRound, Compass, Link2, LockOpen, MonitorSmartphone, Pencil, ScrollText, Plus, RefreshCw, Send, ShieldCheck, Trash2, UserRoundX, X } from 'lucide-react';
+import { Check, Copy, Crown, Eye, EyeOff, ExternalLink, Gift as GiftIcon, Globe, GripVertical, KeyRound, Compass, Link2, LockOpen, MonitorSmartphone, Pencil, ScrollText, Plus, RefreshCw, Send, ShieldCheck, Trash2, UserRoundX, X } from 'lucide-react';
 import { Button } from '@portfolio/ui/components/button';
+import { Sortable, SortableContent, SortableItem, SortableOverlay } from '@portfolio/ui/components/sortable';
 import { Input } from '@portfolio/ui/components/input';
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@portfolio/ui/components/input-otp';
 import { Textarea } from '@portfolio/ui/components/textarea';
 import { Field, FieldGroup, FieldLabel, FieldDescription, FieldError } from '@portfolio/ui/components/field';
 import { Alert, AlertTitle, AlertDescription } from '@portfolio/ui/components/alert';
 import { AlertDialog, AlertDialogTrigger, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from '@portfolio/ui/components/alert-dialog';
-import { drawNames, parseNames, parseWishes, duplicateNames, sameName, sameRoster, santaLimits, wishLink, parseBudget, formatBudget, santaCurrencies, type LinkPreview } from '@portfolio/calculators';
+import { drawNames, parseNames, parseWishes, duplicateNames, sameName, sameRoster, santaLimits, wishLink, usefulPreview, parseBudget, formatBudget, santaCurrencies, type LinkPreview } from '@portfolio/calculators';
 import { NumberField, Settings, ResultRow } from '../calculators/Fields';
 import { ToggleGroup, ToggleGroupItem } from '@portfolio/ui/components/toggle-group';
 import { useSecretSantaStore, type SantaRoom, type SantaExclusion } from '../../stores/calculators';
@@ -312,64 +313,95 @@ function Details({ info, locale }: { info: Info; locale: Locale }) {
 
 /** A wish's text; a link in it opens in a new tab, as a preview card once the server has read the page. */
 function WishText({ wish, previews }: { wish: string; previews?: Previews }) {
+  const { t } = useTranslation();
   const url = wishLink(wish);
   if (!url) return <>{wish}</>;
   const at = wish.indexOf(url), before = wish.slice(0, at).trim(), after = wish.slice(at + url.length).trim(), preview = previews?.[url];
   const attrs = { href: url, target: '_blank', rel: 'noopener noreferrer nofollow' };
+  // Some sites block servers (Amazon answers a captcha to cloud IPs), so a link without a readable preview still gets
+  // a card: the site's name and where it goes, with nothing loaded from that site.
+  const page = new URL(url), host = page.hostname.replace(/^www\./, '');
+  const path = decodeURIComponent(page.pathname).replace(/\/$/, '');
   return <span className="flex min-w-0 flex-col gap-2">
     {(before || after) && <span>{before} {after}</span>}
-    {preview ? <a {...attrs} className="flex items-center gap-3 rounded-xl border p-2 transition-colors hover:bg-muted">
-      {preview.image.startsWith('data:image/') && <img src={preview.image} alt="" loading="lazy" onError={event => { event.currentTarget.hidden = true; }} className="size-14 shrink-0 rounded-lg bg-muted object-cover" />}
-      <span className="flex min-w-0 flex-col"><span className="line-clamp-2 font-medium">{preview.title || preview.site}</span><span className="meta truncate">{preview.site}</span></span>
-    </a> : <a {...attrs} className="break-all underline underline-offset-4">{url}</a>}
+    <a {...attrs} className="flex items-center gap-3 rounded-xl border p-2 transition-colors hover:bg-muted">
+      {usefulPreview(preview) && preview.image.startsWith('data:image/')
+        ? <img src={preview.image} alt="" loading="lazy" onError={event => { event.currentTarget.hidden = true; }} className="size-14 shrink-0 rounded-lg bg-muted object-cover" />
+        : !usefulPreview(preview) && <span aria-hidden="true" className="flex size-14 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"><Globe size={22} /></span>}
+      <span className="flex min-w-0 flex-1 flex-col">
+        {usefulPreview(preview)
+          ? <><span className="line-clamp-2 font-medium">{preview.title || preview.site}</span><span className="meta truncate">{preview.site}</span></>
+          : <><span className="truncate font-medium">{t('Open on {site}', { site: host })}</span><span className="meta truncate">{path || host}</span></>}
+      </span>
+      {!usefulPreview(preview) && <ExternalLink aria-hidden="true" size={16} className="mr-1 shrink-0 text-muted-foreground" />}
+    </a>
   </span>;
 }
 
 function Wishes({ token, initial, initialPreviews, onSaved }: { token: string; initial: string[]; initialPreviews?: Previews; onSaved?: (wishes: string[]) => void }) {
   const { t } = useTranslation();
   const message = useErrors();
-  const [wishes, setWishes] = useState(initial), [previews, setPreviews] = useState(initialPreviews ?? {}), [entry, setEntry] = useState(''), [paste, setPaste] = useState(''), [status, setStatus] = useState(''), [error, setError] = useState('');
+  // Each wish gets a local id, so the sortable list and an open editor keep track of it even when two wishes match.
+  const nextId = useRef(0);
+  const withIds = (texts: string[]) => texts.map(text => ({ id: ++nextId.current, text }));
+  const [items, setItems] = useState(() => withIds(initial)), [previews, setPreviews] = useState(initialPreviews ?? {}), [entry, setEntry] = useState(''), [paste, setPaste] = useState(''), [status, setStatus] = useState(''), [error, setError] = useState('');
+  const [editing, setEditing] = useState<{ id: number; text: string } | null>(null);
+  const wishes = items.map(item => item.text);
   const pasted = parseWishes(paste);
   const room = santaLimits.wishes - wishes.length;
-  // Reorder by dragging the grip (mouse or touch, via pointer events) or with the arrow keys on it.
-  const list = useRef<HTMLUListElement>(null);
-  const [drag, setDragState] = useState<{ from: number; to: number } | null>(null), [focusAt, setFocusAt] = useState<number | null>(null);
-  // Pointer events can arrive faster than React renders, so handlers read the latest drag from a ref.
-  const dragRef = useRef<{ from: number; to: number } | null>(null);
-  const setDrag = (next: { from: number; to: number } | null) => { dragRef.current = next; setDragState(next); };
-  const move = (items: string[], from: number, to: number) => { const next = [...items]; next.splice(to, 0, ...next.splice(from, 1)); return next; };
-  const shown = drag ? move(wishes, drag.from, drag.to) : wishes;
-  // Stable keys (the wish plus which copy of it), so a moved row keeps its element.
-  const keys = shown.map((wish, i) => `${wish}#${shown.slice(0, i).filter(other => other === wish).length}`);
-  useEffect(() => { if (focusAt !== null) { list.current?.querySelectorAll<HTMLButtonElement>('[data-grip]')[focusAt]?.focus(); setFocusAt(null); } }, [focusAt]);
-  const slotAt = (y: number) => { const rows = [...(list.current?.children ?? [])]; const i = rows.findIndex(row => { const box = row.getBoundingClientRect(); return y < box.top + box.height / 2; }); return i < 0 ? rows.length - 1 : i; };
-  async function save(next: string[]) {
-    const previous = wishes;
-    setWishes(next); setStatus(t("Saving…")); setError('');
-    try { const result = await api<{ wishes: string[]; previews: Previews }>({ action: 'wishes', token, wishes: next }); setWishes(result.wishes); setPreviews(result.previews); setStatus(t("Saved")); onSaved?.(result.wishes); }
-    catch (err) { setWishes(previous); setStatus(''); setError(message((err as Error).message)); }
+  async function save(next: { id: number; text: string }[]) {
+    const previous = items;
+    setItems(next); setStatus(t("Saving…")); setError('');
+    try {
+      const result = await api<{ wishes: string[]; previews: Previews }>({ action: 'wishes', token, wishes: next.map(item => item.text) });
+      // The server trims and drops empty wishes; keep the ids when nothing was dropped.
+      setItems(result.wishes.length === next.length ? next.map((item, i) => ({ ...item, text: result.wishes[i] })) : withIds(result.wishes));
+      setPreviews(result.previews); setStatus(t("Saved")); onSaved?.(result.wishes);
+    } catch (err) { setItems(previous); setStatus(''); setError(message((err as Error).message)); }
   }
+  const add = (texts: string[]) => save([...items, ...withIds(texts)].slice(0, santaLimits.wishes));
+  const saveEdit = () => {
+    if (!editing) return;
+    const text = parseWishes(editing.text)[0];
+    if (!text) return;
+    setEditing(null);
+    if (text !== items.find(item => item.id === editing.id)?.text) void save(items.map(item => (item.id === editing.id ? { ...item, text } : item)));
+  };
   return <div className="flex flex-col gap-4">
     <div className="flex items-baseline justify-between gap-3"><h2 className="font-medium">{t("Your wish list")}</h2><span className="meta" aria-live="polite">{status}</span></div>
-    <p className="text-xs leading-5 text-muted-foreground">{t("Your Secret Santa, the person who gives to you, sees this list. You never see who they are.")} {t("Add several ideas within the budget: your Secret Santa picks one, or more than one if they want. You can also add pricier things; it’s their call.")}{wishes.length > 1 && <span id="wish-reorder-hint"> {t("Drag a wish by its handle to put the one you want most first, or focus the handle and use the arrow keys.")}</span>}</p>
-    {wishes.length > 0 ? <ul ref={list} className="flex flex-col">{shown.map((wish, i) => <li key={keys[i]} className={`flex items-center gap-1 border-b py-1 text-sm ${drag?.to === i ? 'relative z-10 rounded-lg bg-background shadow-lg ring-1 ring-border' : ''}`}>
-      {wishes.length > 1 ? <button type="button" data-grip className="flex size-11 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing sm:size-8" aria-label={t('Move {wish}', { wish })} aria-describedby="wish-reorder-hint"
-        onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); setDrag({ from: i, to: i }); }}
-        onPointerMove={event => { const current = dragRef.current; if (current) setDrag({ from: current.from, to: slotAt(event.clientY) }); }}
-        onPointerUp={() => { const current = dragRef.current; if (current && current.from !== current.to) void save(move(wishes, current.from, current.to)); setDrag(null); }}
-        onPointerCancel={() => setDrag(null)}
-        onKeyDown={event => { const to = event.key === 'ArrowUp' ? i - 1 : event.key === 'ArrowDown' ? i + 1 : -1; if (to < 0 || to >= wishes.length) return; event.preventDefault(); void save(move(wishes, i, to)); setFocusAt(to); }}>
-        <GripVertical aria-hidden="true" size={16} /></button> : <GiftIcon aria-hidden="true" className="festive-accent mx-1 shrink-0" size={16} />}
-      <span className="min-w-0 flex-1 break-words py-1"><WishText wish={wish} previews={previews} /></span><Button variant="ghost" size="icon" aria-label={t('Remove {wish}', { wish })} onClick={() => save(wishes.filter((_, j) => j !== i))}><X aria-hidden="true" /></Button></li>)}</ul>
+    <p className="text-xs leading-5 text-muted-foreground">{t("Your Secret Santa, the person who gives to you, sees this list. You never see who they are.")} {t("Add several ideas within the budget: your Secret Santa picks one, or more than one if they want. You can also add pricier things; it’s their call.")}{items.length > 1 && <> {t("To put the one you want most first, hold a wish and drag it.")}</>}</p>
+    {/* Sortable (Dice UI, on dnd-kit): with a finger a wish lifts after a short hold, so a quick swipe still scrolls the
+        page; with a mouse it moves after a few pixels; with the keyboard, Space picks it up and the arrows move it. */}
+    {items.length > 0 ? <Sortable value={items} getItemValue={item => item.id} getItemLabel={item => item.text} onValueChange={next => void save(next)}>
+      <SortableContent asChild><ul className="flex flex-col gap-1">{items.map(item => editing?.id === item.id
+        ? <SortableItem key={item.id} value={item.id} asChild><li className="flex items-center gap-1 rounded-lg bg-secondary/60 p-1 text-sm">
+          <form className="flex min-w-0 flex-1 items-center gap-1" onSubmit={event => { event.preventDefault(); saveEdit(); }}>
+            <Input aria-label={t('Edit {wish}', { wish: item.text })} value={editing.text} maxLength={santaLimits.wish} autoFocus onChange={event => setEditing({ id: item.id, text: event.target.value })} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); setEditing(null); } }} />
+            <Button type="submit" variant="ghost" size="icon" aria-label={t("Save")} disabled={!parseWishes(editing.text).length}><Check aria-hidden="true" /></Button>
+            <Button type="button" variant="ghost" size="icon" aria-label={t("Cancel")} onClick={() => setEditing(null)}><X aria-hidden="true" /></Button>
+          </form>
+        </li></SortableItem>
+        // Classes go on SortableItem (not the <li>) so they merge with its own: touch-manipulation must replace its
+        // touch-none, or a swipe on the list could not scroll the page.
+        : <SortableItem key={item.id} value={item.id} asHandle={items.length > 1} asChild className="flex touch-manipulation items-center gap-1 rounded-lg py-1 pl-1 text-sm transition-colors [-webkit-touch-callout:none] hover:bg-secondary/60 data-dragging:opacity-40">
+          <li>
+            {items.length > 1 ? <GripVertical aria-hidden="true" className="mx-1 shrink-0 text-muted-foreground" size={16} /> : <GiftIcon aria-hidden="true" className="festive-accent mx-1 shrink-0" size={16} />}
+            <span className="min-w-0 flex-1 break-words py-1"><WishText wish={item.text} previews={previews} /></span>
+            <Button variant="ghost" size="icon" aria-label={t('Edit {wish}', { wish: item.text })} onClick={() => setEditing({ id: item.id, text: item.text })}><Pencil aria-hidden="true" /></Button>
+            <Button variant="ghost" size="icon" aria-label={t('Remove {wish}', { wish: item.text })} onClick={() => save(items.filter(other => other.id !== item.id))}><X aria-hidden="true" /></Button>
+          </li>
+        </SortableItem>)}</ul></SortableContent>
+      <SortableOverlay>{({ value }) => { const item = items.find(other => other.id === value); return item && <div className="flex items-center gap-1 rounded-lg bg-background py-1 pl-1 pr-3 text-sm shadow-lg ring-1 ring-border"><GripVertical aria-hidden="true" className="mx-1 shrink-0 text-muted-foreground" size={16} /><span className="min-w-0 flex-1 break-words py-1"><WishText wish={item.text} previews={previews} /></span></div>; }}</SortableOverlay>
+    </Sortable>
       : <p className="text-sm text-muted-foreground">{t("No wishes yet.")}</p>}
-    <form className="flex gap-2" onSubmit={event => { event.preventDefault(); if (entry.trim() && room > 0) { void save([...wishes, ...parseWishes(entry)].slice(0, santaLimits.wishes)); setEntry(''); } }}>
+    <form className="flex gap-2" onSubmit={event => { event.preventDefault(); if (entry.trim() && room > 0) { void add(parseWishes(entry)); setEntry(''); } }}>
       <Input aria-label={t("Add a wish")} value={entry} onChange={event => setEntry(event.target.value)} placeholder={t("A book, a mug, socks…")} disabled={room <= 0} />
       <Button type="submit" variant="outline" disabled={!entry.trim() || room <= 0}><Plus aria-hidden="true" /> {t("Add")}</Button>
     </form>
     <Settings title={t("Paste a list")} summary={t("From your notes: each line becomes a wish")}>
       <FieldGroup>
         <TextField label={t("Your list")} hint={t("Bullets, numbers, and checkboxes are removed.")}>{(id, describedBy) => <Textarea id={id} rows={5} value={paste} onChange={event => setPaste(event.target.value)} placeholder={'- Audífonos\n- Libro de cocina\n- Taza navideña'} aria-describedby={describedBy} />}</TextField>
-        <Button variant="outline" disabled={!pasted.length || room <= 0} onClick={() => { void save([...wishes, ...pasted].slice(0, santaLimits.wishes)); setPaste(''); }}><Plus aria-hidden="true" /> {t('Add {n} wishes', { n: Math.min(pasted.length, Math.max(room, 0)) })}</Button>
+        <Button variant="outline" disabled={!pasted.length || room <= 0} onClick={() => { void add(pasted); setPaste(''); }}><Plus aria-hidden="true" /> {t('Add {n} wishes', { n: Math.min(pasted.length, Math.max(room, 0)) })}</Button>
         {pasted.length > room && <p className="text-xs text-muted-foreground">{t('Up to {n} wishes; the rest are left out.', { n: santaLimits.wishes })}</p>}
       </FieldGroup>
     </Settings>
@@ -533,7 +565,7 @@ function Receiver({ person, hidden }: { person: WishList; hidden: boolean }) {
   return <>
     <div><p className="meta">{t("You give a gift to")}</p><p className={`result-value mt-1 ${blur}`} aria-hidden={hidden || undefined}>{person.name}</p><p className="text-xs text-muted-foreground">{t("Keep it secret.")}</p></div>
     <div className={`w-full rounded-2xl border p-5 text-left ${blur}`} aria-hidden={hidden || undefined}><h3 className="font-medium">{t('{name}’s wish list', { name: person.name })}</h3>
-      {person.wishes.length ? <ul className="mt-3 flex flex-col">{person.wishes.map((wish, i) => <li key={i} className="flex items-start gap-2 border-b py-2 text-sm last:border-0"><GiftIcon aria-hidden="true" className="festive-accent mt-0.5 shrink-0" size={16} /><span className="min-w-0 flex-1 break-words"><WishText wish={wish} previews={person.previews} /></span></li>)}</ul>
+      {person.wishes.length ? <ul className="mt-3 flex flex-col gap-1">{person.wishes.map((wish, i) => <li key={i} className="flex items-start gap-2 py-2 text-sm"><GiftIcon aria-hidden="true" className="festive-accent mt-0.5 shrink-0" size={16} /><span className="min-w-0 flex-1 break-words"><WishText wish={wish} previews={person.previews} /></span></li>)}</ul>
         : <p className="mt-2 text-sm text-muted-foreground">{t('{name} hasn’t added wishes yet. Check back later.', { name: person.name })}</p>}</div>
   </>;
 }
