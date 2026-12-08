@@ -169,7 +169,7 @@ function Home({ draft, set, rooms, addRoom, reset }: { draft: Draft; set: Parame
     <aside className="tool-pane-inputs" aria-label={t("Inputs")}>
       {rooms.length > 0 && <div className="flex flex-col gap-2"><h2 className="meta">{t("Your Secret Santas")}</h2><ul className="flex flex-col">{rooms.map(room => <li key={room.group} className="flex flex-wrap items-center gap-2 border-b py-2"><span className="min-w-0 flex-1 truncate font-medium">{room.title || t("Secret Santa")}</span>
         {room.admin && <Button variant="outline" size="sm" className="h-11 sm:h-8" onClick={() => go(`a=${room.admin}`)}><Crown aria-hidden="true" /> {t("Organize")}</Button>}
-        <Button variant="outline" size="sm" className="h-11 sm:h-8" onClick={() => go(`g=${room.group}`)}><GiftIcon aria-hidden="true" /> {room.token ? t("My gift") : t("Join")}</Button></li>)}</ul></div>}
+        <Button variant="outline" size="sm" className="h-11 sm:h-8" onClick={() => go(`g=${room.group}`)}><GiftIcon aria-hidden="true" /> {room.token ? t("Who I give to") : t("Join")}</Button></li>)}</ul></div>}
       <h2 className="text-xl font-medium tracking-tight">{t("New Secret Santa")}</h2>
       <div ref={button}><GroupForm draft={draft} set={set} submitLabel={t("Create Secret Santa")} onSubmit={create} busy={busy} error={error} /></div>
       <div className="mt-auto flex flex-col items-start gap-3 border-t pt-5"><Note>{t("Names and wish lists are stored on this site’s database, without accounts, until the group is deleted.")}</Note><Button variant="ghost" size="sm" className="-ml-2.5 h-11 sm:h-8" onClick={reset}>{t("Clear form")}</Button></div>
@@ -281,9 +281,9 @@ function Join({ group, addRoom }: { group: string; addRoom: (room: SantaRoom) =>
         <ul className="grid gap-2 @xl:grid-cols-2">{data.people.map(person => <li key={person.id}><Button variant="outline" className="h-auto min-h-12 w-full justify-between whitespace-normal py-2" onClick={() => { if (person.claimed) { setPin(''); setPinError(''); setTaken(person); } else { setTyped(''); setChoice(person); } }}><span className={person.claimed ? 'font-medium text-muted-foreground' : 'font-medium'}>{person.name}</span>{person.claimed && <span className="meta flex items-center gap-1"><KeyRound aria-hidden="true" size={14} />{t("Taken")}</span>}</Button></li>)}</ul>
         {claimError && <Problem title={t("Couldn’t pick that name")}>{claimError}</Problem>}
         <AlertDialog open={!!choice} onOpenChange={open => !open && setChoice(null)}>
-          <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{t('Are you {name}?', { name: choice?.name ?? '' })}</AlertDialogTitle><AlertDialogDescription>{t("This name becomes yours on this device. Picking someone else’s name would spoil their surprise.")}</AlertDialogDescription></AlertDialogHeader>
+          <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{t('Are you {name}?', { name: choice?.name ?? '' })}</AlertDialogTitle><AlertDialogDescription>{t('If you’re not {name}, go back and pick your own name.', { name: choice?.name ?? '' })}</AlertDialogDescription></AlertDialogHeader>
             {/* Typing the name makes people read which name they picked, instead of tapping through. */}
-            <TextField label={t("Type your name to confirm")} hint={t("Capital letters and accents don’t matter.")}>{(id, describedBy) => <Input id={id} value={typed} autoComplete="off" autoCapitalize="words" autoFocus onChange={event => setTyped(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && choice && sameName(typed, choice.name)) void claim(choice); }} aria-describedby={describedBy} />}</TextField>
+            <TextField label={t('Type “{name}” to confirm', { name: choice?.name ?? '' })} hint={t("Capital letters and accents don’t matter.")}>{(id, describedBy) => <Input id={id} value={typed} autoComplete="off" autoCapitalize="words" autoFocus onChange={event => setTyped(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && choice && sameName(typed, choice.name)) void claim(choice); }} aria-describedby={describedBy} />}</TextField>
             <AlertDialogFooter><AlertDialogCancel>{t("Go back")}</AlertDialogCancel><AlertDialogAction disabled={!choice || !sameName(typed, choice.name)} onClick={() => choice && claim(choice)}>{t('Yes, I’m {name}', { name: choice?.name ?? '' })}</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
         <AlertDialog open={!!taken} onOpenChange={open => !open && setTaken(null)}>
           <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>{t('Are you {name}?', { name: taken?.name ?? '' })}</AlertDialogTitle><AlertDialogDescription>{t("This name was picked on another device. Type your PIN to open your gift here too.")}</AlertDialogDescription></AlertDialogHeader>
@@ -351,7 +351,7 @@ function Wishes({ token, initial, initialPreviews, onSaved }: { token: string; i
   }
   return <div className="flex flex-col gap-4">
     <div className="flex items-baseline justify-between gap-3"><h2 className="font-medium">{t("Your wish list")}</h2><span className="meta" aria-live="polite">{status}</span></div>
-    <p className="text-xs leading-5 text-muted-foreground">{t("Whoever drew you sees this list. You never see who drew you.")}{wishes.length > 1 && <span id="wish-reorder-hint"> {t("Drag a wish by its handle to put the one you want most first, or focus the handle and use the arrow keys.")}</span>}</p>
+    <p className="text-xs leading-5 text-muted-foreground">{t("Your Secret Santa, the person who gives to you, sees this list. You never see who they are.")} {t("Add several ideas within the budget: your Secret Santa picks one, or more than one if they want. You can also add pricier things; it’s their call.")}{wishes.length > 1 && <span id="wish-reorder-hint"> {t("Drag a wish by its handle to put the one you want most first, or focus the handle and use the arrow keys.")}</span>}</p>
     {wishes.length > 0 ? <ul ref={list} className="flex flex-col">{shown.map((wish, i) => <li key={keys[i]} className={`flex items-center gap-1 border-b py-1 text-sm ${drag?.to === i ? 'relative z-10 rounded-lg bg-background shadow-lg ring-1 ring-border' : ''}`}>
       {wishes.length > 1 ? <button type="button" data-grip className="flex size-11 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing sm:size-8" aria-label={t('Move {wish}', { wish })} aria-describedby="wish-reorder-hint"
         onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); setDrag({ from: i, to: i }); }}
@@ -438,9 +438,9 @@ function Participant({ token, forget }: { token: string; forget: () => void }) {
       progressText: t("{{current}} of {{total}}"), nextBtnText: t("Next"), prevBtnText: t("Back"), doneBtnText: t("Got it"), closeBtnLabel: t("Close tutorial"),
       onDestroyed: () => { try { localStorage.setItem('santa-tour-seen', '1'); } catch { /* private mode: it may show again */ } },
       steps: [
-        { element: '#santa-details', popover: { title: t("This is your Secret Santa"), description: t("The event, the budget and the exchange date, the same for everyone in the group.") } },
-        { element: tab('gift'), onHighlightStarted: go('gift'), popover: { title: t("My gift"), description: t("Open your gift here to see who you give to, and their wish list. Do it where nobody can see your screen.") } },
-        { element: tab('wishes'), onHighlightStarted: go('wishes'), popover: { title: t("My wishes"), description: t("Add what you’d like, with links if you want. Whoever drew you sees this list; drag to put your favorite first.") } },
+        { element: '#santa-details', popover: { title: t("About the event"), description: t("Its name, budget and exchange date, the same for everyone in the group.") } },
+        { element: tab('gift'), onHighlightStarted: go('gift'), popover: { title: t("Who I give to"), description: t("Open your gift here to see who you give to, and their wish list. Do it where nobody can see your screen.") } },
+        { element: tab('wishes'), onHighlightStarted: go('wishes'), popover: { title: t("My wishes"), description: t("Add what you’d like, with links if you want. Your Secret Santa sees this list; drag to put your favorite first.") } },
         { element: tab('devices'), onHighlightStarted: go('devices'), popover: { title: t("Other device"), description: t("Your PIN and personal link, to open your gift on another phone or computer.") } },
       ],
       onDestroyStarted: (_element, _step, { driver: tourDriver }) => { setSection('gift'); tourDriver.destroy(); },
@@ -472,7 +472,7 @@ function Participant({ token, forget }: { token: string; forget: () => void }) {
   // The left column lists the sections (tabs on small screens); the wide column shows the one picked. Every section stays
   // mounted, so a half-typed wish or a PIN being edited survives switching.
   const sections = [
-    { id: 'gift', icon: GiftIcon, label: t("My gift") },
+    { id: 'gift', icon: GiftIcon, label: t("Who I give to") },
     { id: 'wishes', icon: ScrollText, label: t("My wishes"), meta: String(data.me.wishes.length) },
     { id: 'devices', icon: MonitorSmartphone, label: t("Other device") },
   ] as const;
