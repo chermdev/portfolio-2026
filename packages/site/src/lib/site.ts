@@ -20,15 +20,4 @@ export const tools = [
 ] as const;
 // ponytail: planned tools are listed so visitors see where the toolbox is going; remove an entry once it ships in `tools`.
 export const upcomingTools: readonly { name: string; description: string; category: string; icon: string }[] = [];
-const repo = (name: string) => `https://github.com/chermdev/${name}`;
-// Projects with an `image` (a screenshot in apps/web/src/assets/projects) get a visual card; the rest are listed as rows.
-export const projects = [
-  { name: 'El Bocadito', description: 'Website for a boneless and wings restaurant: menu, promotions, and orders over WhatsApp.', kind: 'Website', stack: 'Next.js', href: 'https://www.elbocaditogpe.com/', domain: 'elbocaditogpe.com', image: 'bocadito' },
-  { name: 'CER Psicología', description: 'Website for a child psychology and early stimulation center, with services, locations, and reviews from families.', kind: 'Website', stack: 'Next.js', href: 'https://cerpsicologia.com/', domain: 'cerpsicologia.com', image: 'cer' },
-  { name: 'DJI Serie Checker', description: 'Check whether a serial number is on the list of stolen equipment before you buy it. Scan it with your camera; everything stays on your device.', kind: 'Web app', stack: 'JavaScript', href: 'https://dji-serie-checker.vercel.app/', domain: 'dji-serie-checker.vercel.app', image: 'dji-serie-checker' },
-  { name: 'skills', description: 'Skills for AI agents that I reuse across projects.', kind: 'AI', stack: 'Python', href: repo('skills') },
-  { name: 'conventional-commits-setup', description: 'Add conventional commits to any project in three steps.', kind: 'Dev tooling', stack: 'Shell · commitlint', href: repo('conventional-commits-setup') },
-  { name: 'Northside', description: 'Website for a web design and development studio: identity, websites, and online stores.', kind: 'Website', stack: 'Astro · Tailwind', href: 'https://northside-app.vercel.app/', domain: 'northside-app.vercel.app', image: 'northside' },
-  { name: 'crawler-s24-stock-checker', description: 'Checks Samsung Galaxy S24 Ultra stock in Mexico, so I didn’t have to.', kind: 'Crawler', stack: 'TypeScript', href: repo('crawler-s24-stock-checker') },
-  { name: 'bot-pixelpage-drawer', description: 'A bot that paints pixel art on pixelpage by sending requests in parallel.', kind: 'Bot', stack: 'Python', href: repo('bot-pixelpage-drawer') },
-] as const;
+// Projects (products with case studies, client sites, lab, and code) live in ./projects.ts.

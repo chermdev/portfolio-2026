@@ -1,0 +1,6 @@
+---
+import CaseStudy from '../../components/CaseStudy.astro';
+import { products } from '@portfolio/site/lib/projects';
+export function getStaticPaths() { return products.map(product => ({ params: { slug: product.slug } })); }
+---
+<CaseStudy slug={Astro.params.slug} />

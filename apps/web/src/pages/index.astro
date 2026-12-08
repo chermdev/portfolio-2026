@@ -3,13 +3,18 @@ import Layout from '@portfolio/site/layouts/Layout.astro';
 import ToolList from '../components/ToolList.astro';
 import ProjectList from '../components/ProjectList.astro';
 import { buttonVariants } from '@portfolio/ui/components/button';
+import { Badge } from '@portfolio/ui/components/badge';
 import { ArrowUpRight, ArrowRight, AppWindow, Bot, Sparkles } from 'lucide-react';
 import { site } from '@portfolio/site/lib/site';
+import { products } from '@portfolio/site/lib/projects';
 import { localeFromPath, localizePath } from '@portfolio/i18n';
 const locale = localeFromPath(Astro.url.pathname);
+// The range strip: every platform the products ship on, and their combined history, read from the project data.
+const platforms = [...new Set(products.flatMap(product => product.platforms))];
+const commits = products.reduce((sum, product) => sum + product.commits, 0);
 const index = [
   { path: '/#about', title: 'About', description: 'Who I am and how I like to work.' },
-  { path: '/projects', title: 'Projects', description: 'Websites, apps, bots, and automation.' },
+  { path: '/projects', title: 'Projects', description: 'Products, websites, bots, and automation.' },
   { path: '/tools', title: 'Free tools', description: 'Calculators and image and video compressors that run in your browser.' },
 ];
 const focus = [
@@ -24,9 +29,9 @@ const focus = [
     <div class="hero-grid gap-12">
       <div class="hero-copy">
         <p class="meta mb-7 flex items-center gap-3"><span class="size-2 rounded-full bg-success"></span>Charlie · chermdev</p>
-        <h1 class="display">I build websites, apps, and automations.</h1>
+        <h1 class="display">I build products, from the idea to the app in your hand.</h1>
         <p class="lead mt-7 max-w-lg">People know me as Charlie. I work in test automation and full-stack development. I also like setting up AI agents, with skills and instructions, so they can develop more autonomously.</p>
-        <div class="mt-9 flex flex-wrap items-center gap-4"><a class={buttonVariants({size: "lg"})} href="/tools">Try the tools <ArrowRight data-icon="inline-end" /></a><a class={buttonVariants({size: "lg", variant: "ghost"})} href="/projects">See projects <ArrowUpRight data-icon="inline-end" /></a></div>
+        <div class="mt-9 flex flex-wrap items-center gap-4"><a class={buttonVariants({size: "lg"})} href="/projects">See projects <ArrowRight data-icon="inline-end" /></a><a class={buttonVariants({size: "lg", variant: "ghost"})} href="/tools">Try the tools <ArrowRight data-icon="inline-end" /></a></div>
       </div>
       <nav aria-label="On this site" class="rounded-2xl border bg-card p-2">
         <p class="meta px-5 pt-4 pb-2">On this site</p>
@@ -53,7 +58,8 @@ const focus = [
   </div></section>
   <section id="projects" class="page-shell section">
     <div class="mb-10 flex flex-wrap items-end justify-between gap-6"><div><p class="meta mb-4">Selected projects</p><h2 class="section-heading">Things I’ve built.</h2></div><a class="text-link" href="/projects">All projects <ArrowUpRight size={16} /></a></div>
-    <ProjectList featured />
+    <div class="mb-12 grid gap-4 border-y py-6 md:grid-cols-[minmax(0,1fr)_auto] md:items-center"><ul class="flex flex-wrap gap-2" aria-label="Platforms">{platforms.map(item => <li><Badge variant="outline">{item}</Badge></li>)}</ul><p class="meta flex gap-3"><span>{products.length} <span>products</span></span><span aria-hidden="true">·</span><span>{commits.toLocaleString('en-US')} <span>commits</span></span></p></div>
+    <ProjectList group="products" />
   </section>
   <section class="page-shell pb-section">
     <div class="grid gap-10 border-t pt-section lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">

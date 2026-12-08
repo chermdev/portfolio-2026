@@ -1,0 +1,6 @@
+---
+// Live work gets the same green dot as the hero's identity line; everything else is muted.
+interface Props { status: string }
+const { status } = Astro.props;
+---
+<span class="inline-flex items-center gap-2"><span class:list={['size-1.5 rounded-full', status === 'Live' ? 'bg-success' : 'bg-muted-foreground/50']} aria-hidden="true"></span>{status}</span>

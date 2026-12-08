@@ -1,21 +1,31 @@
 ---
 import { Image } from 'astro:assets';
 import type { ImageMetadata } from 'astro';
-import { ArrowUpRight } from 'lucide-react';
-import { projects } from '@portfolio/site/lib/site';
-interface Props { featured?: boolean }
-const { featured = false } = Astro.props;
-const screenshots = import.meta.glob<{ default: ImageMetadata }>('../assets/projects/*.png', { eager: true });
-const screenshot = (key: string) => screenshots[`../assets/projects/${key}.png`].default;
-const visual = projects.filter(project => 'image' in project);
-const rows = projects.filter(project => !('image' in project));
+import { ArrowRight, ArrowUpRight } from 'lucide-react';
+import { products, sites, lab, code } from '@portfolio/site/lib/projects';
+import ProjectStatus from './ProjectStatus.astro';
+interface Props { group: 'products' | 'sites' | 'lab' | 'code' }
+const { group } = Astro.props;
+const images = import.meta.glob<{ default: ImageMetadata }>('../assets/projects/**/*.png', { eager: true });
+const image = (path: string) => images[`../assets/projects/${path}.png`].default;
+const cards = group === 'products'
+  ? products.map(p => ({ href: `/projects/${p.slug}`, image: `${p.slug}/hero`, name: p.name, description: p.description, meta: [p.kind, p.platforms.join(' · ')], status: p.status, internal: true }))
+  : group === 'sites' ? sites.map(s => ({ href: s.href, image: s.image, name: s.name, description: s.description, meta: [s.kind, s.stack, s.domain], status: undefined, internal: false })) : [];
+const rows = group === 'lab' ? lab.map(p => ({ ...p, href: undefined })) : group === 'code' ? code.map(p => ({ ...p, status: undefined })) : [];
 ---
-{featured ? <ul class="grid gap-x-8 gap-y-12 md:grid-cols-2">{visual.map(project => <li><a href={project.href} class="group block">
-  <div class="overflow-hidden rounded-2xl border bg-muted"><Image src={screenshot(project.image)} alt={`Screenshot of ${project.name}`} widths={[640, 960, 1280]} sizes="(min-width: 768px) 50vw, 100vw" class="aspect-[16/10] w-full object-cover object-top" /></div>
-  <div class="mt-5 flex items-start justify-between gap-4"><div><h3 class="text-lg font-medium tracking-tight group-hover:underline group-hover:underline-offset-4">{project.name}</h3><p class="mt-2 text-sm leading-6 text-muted-foreground">{project.description}</p><p class="meta mt-3 flex flex-wrap gap-x-3"><span>{project.kind}</span><span aria-hidden="true">·</span><span>{project.stack}</span><span aria-hidden="true">·</span><span>{project.domain}</span></p></div><ArrowUpRight aria-hidden="true" className="mt-1 shrink-0" size={18} strokeWidth={1.5} /></div>
-</a></li>)}</ul>
-: <ul class="border-b">{rows.map(project => <li><a href={project.href} class="group grid gap-x-8 gap-y-2 border-t py-6 sm:grid-cols-[minmax(0,16rem)_1fr_auto] sm:items-baseline">
-  <span class="font-mono text-sm font-medium group-hover:underline group-hover:underline-offset-4">{project.name}</span>
-  <span class="text-sm leading-6 text-muted-foreground">{project.description}</span>
-  <span class="meta flex items-center gap-3"><span>{project.kind}</span><span aria-hidden="true">·</span><span>{project.stack}</span><ArrowUpRight aria-hidden="true" size={16} strokeWidth={1.5} /></span>
+{cards.length > 0 && <ul class="grid gap-x-8 gap-y-12 md:grid-cols-2">{cards.map(card => <li><a href={card.href} class="group block">
+  <div class="overflow-hidden rounded-2xl border bg-muted"><Image src={image(card.image)} alt={`Screenshot of ${card.name}`} widths={[640, 960, 1280]} sizes="(min-width: 768px) 50vw, 100vw" class="aspect-[16/10] w-full object-cover object-top" /></div>
+  <div class="mt-5 flex items-start justify-between gap-4"><div>
+    <h3 class="text-lg font-medium tracking-tight group-hover:underline group-hover:underline-offset-4">{card.name}</h3>
+    <p class="mt-2 text-sm leading-6 text-muted-foreground">{card.description}</p>
+    <p class="meta mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">{card.status && <><ProjectStatus status={card.status} /><span aria-hidden="true">·</span></>}{card.meta.map((item, i) => <>{i > 0 && <span aria-hidden="true">·</span>}<span>{item}</span></>)}</p>
+  </div>{card.internal ? <ArrowRight aria-hidden="true" className="mt-1 shrink-0" size={18} strokeWidth={1.5} /> : <ArrowUpRight aria-hidden="true" className="mt-1 shrink-0" size={18} strokeWidth={1.5} />}</div>
 </a></li>)}</ul>}
+{rows.length > 0 && <ul class="border-b">{rows.map(row => {
+  const Tag = row.href ? 'a' : 'div';
+  return <li><Tag href={row.href} class:list={['grid gap-x-8 gap-y-2 border-t py-6 sm:grid-cols-[minmax(0,16rem)_1fr_auto] sm:items-baseline', row.href && 'group']}>
+    <span class="font-mono text-sm font-medium group-hover:underline group-hover:underline-offset-4">{row.name}</span>
+    <span class="text-sm leading-6 text-muted-foreground">{row.description}</span>
+    <span class="meta flex flex-wrap items-center gap-x-3 gap-y-1">{row.status && <><ProjectStatus status={row.status} /><span aria-hidden="true">·</span></>}<span>{row.kind}</span><span aria-hidden="true">·</span><span>{row.stack}</span>{row.href && <ArrowUpRight aria-hidden="true" size={16} strokeWidth={1.5} />}</span>
+  </Tag></li>;
+})}</ul>}

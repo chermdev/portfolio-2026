@@ -4,10 +4,12 @@ import Layout from '@portfolio/site/layouts/Layout.astro';
 import ProjectList from '../../components/ProjectList.astro';
 import { site } from '@portfolio/site/lib/site';
 ---
-<Layout title="Projects" description="Websites, apps, bots, and automations by Charlie (chermdev)." image="projects"><section class="page-shell pt-12 pb-section">
+<Layout title="Projects" description="Products, websites, bots, and automations by Charlie (chermdev)." image="projects"><section class="page-shell pt-12 pb-section">
   <p class="meta mb-5">Projects</p><h1 class="section-heading">Things I’ve built.</h1>
-  <p class="lead mt-6 mb-14">Websites, apps, and automations, each built to solve something concrete.</p>
-  <h2 class="meta mb-6">Websites and apps</h2><ProjectList featured />
-  <h2 class="meta mt-20 mb-4">Code and automation</h2><ProjectList />
+  <p class="lead mt-6 mb-14">Products, websites, and automations, each built to solve something concrete.</p>
+  <h2 class="meta mb-6">Products</h2><ProjectList group="products" />
+  <h2 class="meta mt-20 mb-6">Websites for clients</h2><ProjectList group="sites" />
+  <h2 class="meta mt-20 mb-4">In the lab</h2><p class="mb-4 max-w-2xl text-sm leading-6 text-muted-foreground">Ideas I’m building now. They’re private while they take shape.</p><ProjectList group="lab" />
+  <h2 class="meta mt-20 mb-4">Code and automation</h2><ProjectList group="code" />
   <div class="mt-8 flex flex-wrap items-center justify-between gap-4"><p class="text-muted-foreground">Older experiments and forks live on GitHub too.</p><a class="text-link" href={site.github}>See everything on GitHub <ArrowUpRight aria-hidden="true" size={16} strokeWidth={1.5} /></a></div>
 </section></Layout>
