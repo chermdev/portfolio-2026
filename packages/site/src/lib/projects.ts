@@ -9,6 +9,8 @@ export interface Product {
   /** Numbers read from the repo (commit count, screens…), never estimates. */
   facts: readonly { value: string; label: string }[];
   problem: string; built: readonly string[]; hard: readonly { title: string; body: string }[];
+  /** What the work achieved, in words; only claims the owner has confirmed. */
+  outcome?: string;
   /** Files in apps/web/src/assets/projects/<slug>/; `hero.png` is the card and page cover. */
   shots: readonly { file: string; alt: string; device: Device }[];
   /** apps/web/public/projects/<slug>/demo.mp4 and demo-poster.jpg; `phone` videos are portrait and shown narrower. */
@@ -116,6 +118,29 @@ export const products: readonly Product[] = [
     video: 'phone',
   },
   {
+    slug: 'cer', name: 'CER Psicología', kind: 'Website', status: 'Live', commits: 182,
+    description: 'The website of a center for child psychology and early stimulation: it explains what the center does, presents its services and classes, and brings new families to the business.',
+    live: { href: 'https://cerpsicologia.com/', domain: 'cerpsicologia.com' },
+    platforms: ['Web', 'CMS'], stack: ['Next.js', 'Payload CMS', 'Postgres', 'Vercel'],
+    facts: [],
+    problem: 'CER is a center that supports children and their families: therapy and evaluations for kids and teenagers, and classes by stage for babies up to three years old. Families looking for this kind of help search online first, so the site has to explain it in plain words and make the first conversation easy.',
+    built: [
+      'A clear home that says what CER does at first glance, with reviews from families on Google.',
+      'A section for each area, child psychology and early stimulation, with its services, classes by age, and answers to common questions.',
+      'A WhatsApp button on every page and a branch finder, so getting in touch takes one tap.',
+      'A content manager, so the center updates its own texts, services, and photos without depending on me.',
+    ],
+    hard: [],
+    outcome: 'The site is now one of the ways new families find CER and reach out to the center.',
+    shots: [
+      { file: '01-psicologia-infantil.png', alt: 'Child psychology: therapy for kids and teenagers', device: 'desktop' },
+      { file: '02-estimulacion-temprana.png', alt: 'Early stimulation: classes for babies up to three years old', device: 'desktop' },
+      { file: '03-servicios.png', alt: 'All services, by area', device: 'desktop' },
+      { file: '06-home-mobile.png', alt: 'The home page on a phone', device: 'phone' },
+      { file: '07-psicologia-mobile.png', alt: 'Child psychology on a phone', device: 'phone' },
+    ],
+  },
+  {
     slug: 'pagoanotado', name: 'Pago Anotado', kind: 'Web app', status: 'MVP', commits: 131,
     description: 'A payments inbox for businesses in Mexico that get paid by bank transfer: one link per order, the receipt attached to it, and the transfer checked with Banxico.',
     platforms: ['Web', 'REST API', 'Webhooks'], stack: ['Next.js 16', 'React 19', 'Drizzle', 'Postgres', 'Better Auth', 'Inngest', 'Vitest', 'Playwright'],
@@ -212,7 +237,6 @@ export const products: readonly Product[] = [
 
 // Client websites: a screenshot card that links to the live site.
 export const sites = [
-  { name: 'CER Psicología', description: 'Website for a child psychology and early stimulation center, with services, locations, and reviews from families.', kind: 'Website', stack: 'Next.js', href: 'https://cerpsicologia.com/', domain: 'cerpsicologia.com', image: 'cer' },
   { name: 'Northside', description: 'Website for a web design and development studio: identity, websites, and online stores.', kind: 'Website', stack: 'Astro · Tailwind', href: 'https://northside-app.vercel.app/', domain: 'northside-app.vercel.app', image: 'northside' },
   { name: 'DJI Serie Checker', description: 'Check whether a serial number is on the list of stolen equipment before you buy it. Scan it with your camera; everything stays on your device.', kind: 'Web app', stack: 'JavaScript', href: 'https://dji-serie-checker.vercel.app/', domain: 'dji-serie-checker.vercel.app', image: 'dji-serie-checker' },
 ] as const;

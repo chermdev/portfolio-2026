@@ -23,9 +23,9 @@ const phones = product.shots.filter(shot => shot.device === 'phone');
       <p class="meta mb-5 flex flex-wrap items-center gap-x-3 gap-y-1"><ProjectStatus status={product.status} /><span aria-hidden="true">·</span><span>{product.kind}</span></p>
       <h1 class="section-heading">{product.name}</h1>
       <p class="lead mt-6 max-w-2xl">{product.description}</p>
-      {product.live && <a class:list={[buttonVariants({ size: 'lg' }), 'mt-8']} href={product.live.href}>Open {product.live.domain} <ArrowUpRight data-icon="inline-end" /></a>}
+      {product.live && <a class:list={[buttonVariants({ size: 'lg' }), 'mt-8']} href={product.live.href}><span>Open</span> {product.live.domain} <ArrowUpRight data-icon="inline-end" /></a>}
     </div>
-    <dl class="grid grid-cols-2 gap-x-6 gap-y-6 border-t pt-6">{product.facts.map(fact => <div><dt class="meta">{fact.label}</dt><dd class="mt-1 text-2xl font-medium tracking-tight tabular-nums">{fact.value}</dd></div>)}</dl>
+    {product.facts.length > 0 && <dl class="grid grid-cols-2 gap-x-6 gap-y-6 border-t pt-6">{product.facts.map(fact => <div><dt class="meta">{fact.label}</dt><dd class="mt-1 text-2xl font-medium tracking-tight tabular-nums">{fact.value}</dd></div>)}</dl>}
   </header>
   <div class="mt-14 overflow-hidden rounded-2xl border bg-muted"><Image src={image('hero.png')} alt={`${product.name}, main screen`} widths={[640, 960, 1440, 1920]} sizes="(min-width: 1280px) 1200px, 100vw" class="w-full" loading="eager" /></div>
   {product.note && <p class="meta mt-3">{product.note}</p>}
@@ -35,8 +35,9 @@ const phones = product.shots.filter(shot => shot.device === 'phone');
     <p class="lead">{product.problem}</p>
     <h2 class="meta">What I built</h2>
     <ul class="grid gap-3">{product.built.map(item => <li class="flex gap-3 leading-7"><span class="mt-3 size-1.5 shrink-0 rounded-full bg-foreground" aria-hidden="true"></span><span>{item}</span></li>)}</ul>
-    <h2 class="meta">The hard parts</h2>
-    <div class="grid gap-8">{product.hard.map(part => <div><h3 class="font-medium tracking-tight">{part.title}</h3><p class="mt-2 leading-7 text-muted-foreground">{part.body}</p></div>)}</div>
+    {product.hard.length > 0 && <><h2 class="meta">The hard parts</h2>
+    <div class="grid gap-8">{product.hard.map(part => <div><h3 class="font-medium tracking-tight">{part.title}</h3><p class="mt-2 leading-7 text-muted-foreground">{part.body}</p></div>)}</div></>}
+    {product.outcome && <><h2 class="meta">The result</h2><p class="lead">{product.outcome}</p></>}
     {product.video && <><h2 class="meta">See it work</h2>
     <video class:list={['w-full rounded-2xl border bg-muted', product.video === 'phone' && 'max-w-xs']} src={`/projects/${product.slug}/demo.mp4`} poster={`/projects/${product.slug}/demo-poster.jpg`} controls muted playsinline preload="none"></video></>}
     <h2 class="meta">Platforms and stack</h2>
