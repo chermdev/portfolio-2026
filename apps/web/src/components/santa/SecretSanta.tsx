@@ -1,7 +1,7 @@
 import { LocaleProvider, useTranslation } from '@portfolio/i18n/react';
 import { type Locale } from '@portfolio/i18n';
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Check, Copy, Crown, Eye, EyeOff, Gift as GiftIcon, KeyRound, Link2, LockOpen, MonitorSmartphone, Pencil, Plus, RefreshCw, Send, ShieldCheck, Trash2, UserRoundX, X } from 'lucide-react';
+import { Check, Copy, Crown, Eye, EyeOff, Gift as GiftIcon, GripVertical, KeyRound, Link2, LockOpen, MonitorSmartphone, Pencil, ScrollText, Plus, RefreshCw, Send, ShieldCheck, Trash2, UserRoundX, X } from 'lucide-react';
 import { Button } from '@portfolio/ui/components/button';
 import { Input } from '@portfolio/ui/components/input';
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@portfolio/ui/components/input-otp';
@@ -323,22 +323,42 @@ function WishText({ wish, previews }: { wish: string; previews?: Previews }) {
   </span>;
 }
 
-function Wishes({ token, initial, initialPreviews }: { token: string; initial: string[]; initialPreviews?: Previews }) {
+function Wishes({ token, initial, initialPreviews, onSaved }: { token: string; initial: string[]; initialPreviews?: Previews; onSaved?: (wishes: string[]) => void }) {
   const { t } = useTranslation();
   const message = useErrors();
   const [wishes, setWishes] = useState(initial), [previews, setPreviews] = useState(initialPreviews ?? {}), [entry, setEntry] = useState(''), [paste, setPaste] = useState(''), [status, setStatus] = useState(''), [error, setError] = useState('');
   const pasted = parseWishes(paste);
   const room = santaLimits.wishes - wishes.length;
+  // Reorder by dragging the grip (mouse or touch, via pointer events) or with the arrow keys on it.
+  const list = useRef<HTMLUListElement>(null);
+  const [drag, setDragState] = useState<{ from: number; to: number } | null>(null), [focusAt, setFocusAt] = useState<number | null>(null);
+  // Pointer events can arrive faster than React renders, so handlers read the latest drag from a ref.
+  const dragRef = useRef<{ from: number; to: number } | null>(null);
+  const setDrag = (next: { from: number; to: number } | null) => { dragRef.current = next; setDragState(next); };
+  const move = (items: string[], from: number, to: number) => { const next = [...items]; next.splice(to, 0, ...next.splice(from, 1)); return next; };
+  const shown = drag ? move(wishes, drag.from, drag.to) : wishes;
+  // Stable keys (the wish plus which copy of it), so a moved row keeps its element.
+  const keys = shown.map((wish, i) => `${wish}#${shown.slice(0, i).filter(other => other === wish).length}`);
+  useEffect(() => { if (focusAt !== null) { list.current?.querySelectorAll<HTMLButtonElement>('[data-grip]')[focusAt]?.focus(); setFocusAt(null); } }, [focusAt]);
+  const slotAt = (y: number) => { const rows = [...(list.current?.children ?? [])]; const i = rows.findIndex(row => { const box = row.getBoundingClientRect(); return y < box.top + box.height / 2; }); return i < 0 ? rows.length - 1 : i; };
   async function save(next: string[]) {
     const previous = wishes;
     setWishes(next); setStatus(t("Saving…")); setError('');
-    try { const result = await api<{ wishes: string[]; previews: Previews }>({ action: 'wishes', token, wishes: next }); setWishes(result.wishes); setPreviews(result.previews); setStatus(t("Saved")); }
+    try { const result = await api<{ wishes: string[]; previews: Previews }>({ action: 'wishes', token, wishes: next }); setWishes(result.wishes); setPreviews(result.previews); setStatus(t("Saved")); onSaved?.(result.wishes); }
     catch (err) { setWishes(previous); setStatus(''); setError(message((err as Error).message)); }
   }
   return <div className="flex flex-col gap-4">
     <div className="flex items-baseline justify-between gap-3"><h2 className="font-medium">{t("Your wish list")}</h2><span className="meta" aria-live="polite">{status}</span></div>
-    <p className="text-xs leading-5 text-muted-foreground">{t("Whoever drew you sees this list. You never see who drew you.")}</p>
-    {wishes.length > 0 ? <ul className="flex flex-col">{wishes.map((wish, i) => <li key={`${i}-${wish}`} className="flex items-center gap-2 border-b py-1 text-sm"><GiftIcon aria-hidden="true" className="festive-accent shrink-0" size={16} /><span className="min-w-0 flex-1 break-words py-1"><WishText wish={wish} previews={previews} /></span><Button variant="ghost" size="icon" aria-label={t('Remove {wish}', { wish })} onClick={() => save(wishes.filter((_, j) => j !== i))}><X aria-hidden="true" /></Button></li>)}</ul>
+    <p className="text-xs leading-5 text-muted-foreground">{t("Whoever drew you sees this list. You never see who drew you.")}{wishes.length > 1 && <span id="wish-reorder-hint"> {t("Drag a wish by its handle to put the one you want most first, or focus the handle and use the arrow keys.")}</span>}</p>
+    {wishes.length > 0 ? <ul ref={list} className="flex flex-col">{shown.map((wish, i) => <li key={keys[i]} className={`flex items-center gap-1 border-b py-1 text-sm ${drag?.to === i ? 'relative z-10 rounded-lg bg-background shadow-lg ring-1 ring-border' : ''}`}>
+      {wishes.length > 1 ? <button type="button" data-grip className="flex size-11 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing sm:size-8" aria-label={t('Move {wish}', { wish })} aria-describedby="wish-reorder-hint"
+        onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); setDrag({ from: i, to: i }); }}
+        onPointerMove={event => { const current = dragRef.current; if (current) setDrag({ from: current.from, to: slotAt(event.clientY) }); }}
+        onPointerUp={() => { const current = dragRef.current; if (current && current.from !== current.to) void save(move(wishes, current.from, current.to)); setDrag(null); }}
+        onPointerCancel={() => setDrag(null)}
+        onKeyDown={event => { const to = event.key === 'ArrowUp' ? i - 1 : event.key === 'ArrowDown' ? i + 1 : -1; if (to < 0 || to >= wishes.length) return; event.preventDefault(); void save(move(wishes, i, to)); setFocusAt(to); }}>
+        <GripVertical aria-hidden="true" size={16} /></button> : <GiftIcon aria-hidden="true" className="festive-accent mx-1 shrink-0" size={16} />}
+      <span className="min-w-0 flex-1 break-words py-1"><WishText wish={wish} previews={previews} /></span><Button variant="ghost" size="icon" aria-label={t('Remove {wish}', { wish })} onClick={() => save(wishes.filter((_, j) => j !== i))}><X aria-hidden="true" /></Button></li>)}</ul>
       : <p className="text-sm text-muted-foreground">{t("No wishes yet.")}</p>}
     <form className="flex gap-2" onSubmit={event => { event.preventDefault(); if (entry.trim() && room > 0) { void save([...wishes, ...parseWishes(entry)].slice(0, santaLimits.wishes)); setEntry(''); } }}>
       <Input aria-label={t("Add a wish")} value={entry} onChange={event => setEntry(event.target.value)} placeholder={t("A book, a mug, socks…")} disabled={room <= 0} />
@@ -361,8 +381,8 @@ function PinHelp() {
   return <details className="group rounded-xl border p-3 text-sm">
     <summary className="cursor-pointer font-medium">{t("Where’s my PIN?")}</summary>
     <div className="mt-3 flex flex-col gap-3">
-      <p className="text-xs leading-5 text-muted-foreground">{t("On the device where you picked your name, open this Secret Santa and look for “Your PIN” in “Open it on another device”, under your wish list. Tap the eye to see it.")}</p>
-      <img src={`/santa/pin-help-${locale}.webp`} width={636} height={1092} alt={t("The “Your PIN” card in “Open it on another device”, under the wish list, with the eye button that shows the PIN.")} className="mx-auto h-auto w-full max-w-60 rounded-lg border" loading="lazy" />
+      <p className="text-xs leading-5 text-muted-foreground">{t("On the device where you picked your name, open this Secret Santa, go to “Other device” and tap the eye next to “Your PIN”.")}</p>
+      <img src={`/santa/pin-help-${locale}.webp`} width={720} height={818} alt={t("The “Other device” tab, with the eye button next to “Your PIN”.")} className="mx-auto h-auto w-full max-w-60 rounded-lg border" loading="lazy" />
     </div>
   </details>;
 }
@@ -405,6 +425,7 @@ function Participant({ token, forget }: { token: string; forget: () => void }) {
   const [view, setView] = useState<'new' | 'shown' | 'hidden'>(() => { try { return localStorage.getItem(seenKey) ? 'hidden' : 'new'; } catch { return 'new'; } });
   const open = view === 'shown';
   const gift = useRef<HTMLDivElement>(null);
+  const [section, setSection] = useState<'gift' | 'wishes' | 'devices'>('gift');
   useEffect(() => { api<Me>({ action: 'me', token }).then(setData).catch(err => setError(err.message)); }, [token]);
   // Leaving the tab hides who you give to, so it isn't on screen when you come back in front of others.
   // Coming back refreshes quietly, so new wishes show without a reload.
@@ -418,32 +439,55 @@ function Participant({ token, forget }: { token: string; forget: () => void }) {
   }, [token]);
   if (error) return <Single><Problem title={t("Can’t open your gift")}>{error === 'not_found' ? t("Your access to this Secret Santa ended: the organizer may have freed your name, changed the people, or deleted it.") : message(error)}</Problem>{error === 'not_found' && <Button variant="outline" className="mt-4 self-start" onClick={forget}>{t("Pick my name again")}</Button>}</Single>;
   if (!data) return <SantaSkeleton />;
+  // The left column lists the sections (tabs on small screens); the wide column shows the one picked. Every section stays
+  // mounted, so a half-typed wish or a PIN being edited survives switching.
+  const sections = [
+    { id: 'gift', icon: GiftIcon, label: t("My gift") },
+    { id: 'wishes', icon: ScrollText, label: t("My wishes"), meta: String(data.me.wishes.length) },
+    { id: 'devices', icon: MonitorSmartphone, label: t("Other device") },
+  ] as const;
+  const pick = (id: typeof section) => { setSection(id); requestAnimationFrame(() => document.getElementById(`santa-tab-${id}`)?.focus()); };
   return <div className="tool-workspace">
     <aside className="tool-pane-inputs" aria-label={t("Details")}>
       <Details info={data} locale={locale} />
-      <Wishes token={token} initial={data.me.wishes} initialPreviews={data.me.previews} />
-      {/* Two ways in from another device: the PIN (no copying needed) first, then the personal link. */}
-      <div className="mt-auto flex flex-col gap-3 border-t pt-5">
-        <div className="flex flex-col gap-1"><h2 className="flex items-center gap-1.5 font-medium"><MonitorSmartphone aria-hidden="true" size={16} /> {t("Open it on another device")}</h2>
-          <p className="text-xs leading-5 text-muted-foreground">{t('You are {name}. Your access is saved in this browser. On another phone or computer, use either of these:', { name: data.me.name })}</p></div>
-        <div className="rounded-xl border p-4"><PinPanel token={token} initial={data.me.pin} /></div>
-        <div className="flex flex-col gap-2 rounded-xl border p-4">
-          <p className="flex items-center gap-1.5 text-sm font-medium"><Link2 aria-hidden="true" size={16} /> {t("Your personal link")}</p>
-          <p className="text-xs leading-5 text-muted-foreground">{t("Open it on the other device and you’re in. Don’t share it: it shows who you give to.")}</p>
-          <ShareLink url={link(`p=${token}`)} label={t("Copy my personal link")} />
-        </div>
+      <div role="tablist" aria-label={t("Sections")} aria-orientation="vertical" className="grid grid-cols-3 gap-1 lg:flex lg:flex-col"
+        onKeyDown={event => { const order = sections.map(item => item.id), at = order.indexOf(section), step = ['ArrowDown', 'ArrowRight'].includes(event.key) ? 1 : ['ArrowUp', 'ArrowLeft'].includes(event.key) ? -1 : 0; if (!step) return; event.preventDefault(); pick(order[(at + step + order.length) % order.length]); }}>
+        {sections.map(item => <button key={item.id} id={`santa-tab-${item.id}`} type="button" role="tab" aria-selected={section === item.id} aria-controls={`santa-panel-${item.id}`} tabIndex={section === item.id ? 0 : -1} onClick={() => setSection(item.id)}
+          className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 text-center text-xs font-medium text-muted-foreground outline-none transition-colors hover:bg-background/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-selected:bg-background aria-selected:text-foreground aria-selected:shadow-sm lg:min-h-11 lg:w-full lg:flex-row lg:gap-2 lg:px-3 lg:text-left lg:text-sm">
+          <item.icon aria-hidden="true" size={16} className="shrink-0" /><span className="lg:flex-1">{item.label}{'meta' in item && <span className="meta ml-1 tabular-nums lg:float-right">{item.meta}</span>}</span>
+        </button>)}
       </div>
     </aside>
-    <section className="tool-pane-result" aria-label={t("Your gift")}>
-      {!data.receiver ? <Problem title={t("No assignment yet")}>{t("Ask the organizer to draw again.")}</Problem>
-        : <div className="flex flex-col items-center gap-6 text-center">
-          <div ref={gift} className="pt-6"><Gift open={open} className="h-40 w-40" /></div>
-          {view === 'new' ? <div className="flex max-w-md flex-col items-center gap-4"><h2 className="text-xl font-medium tracking-tight">{t('Hi, {name}', { name: data.me.name })}</h2><p className="leading-7 text-muted-foreground">{t("Your gift is ready. Open it somewhere nobody can see your screen.")}</p><Button size="lg" onClick={() => { setView('shown'); try { localStorage.setItem(seenKey, '1'); } catch { /* private mode: the unwrapping plays again next time */ } celebrate(gift.current); }}><GiftIcon aria-hidden="true" /> {t("See who I give to")}</Button></div>
-            : <div className="gift-reveal flex w-full max-w-md flex-col items-center gap-5">
-              <Receiver person={open ? data.receiver : decoy(data.receiver.wishes.length)} hidden={!open} />
-              <Button variant={open ? 'outline' : 'default'} onClick={() => setView(open ? 'hidden' : 'shown')}>{open ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />} {open ? t("Hide") : t("Show")}</Button>
-            </div>}
-        </div>}
+    <section className="tool-pane-result" aria-label={sections.find(item => item.id === section)?.label}>
+      <div id="santa-panel-gift" role="tabpanel" aria-labelledby="santa-tab-gift" hidden={section !== 'gift'}>
+        {!data.receiver ? <Problem title={t("No assignment yet")}>{t("Ask the organizer to draw again.")}</Problem>
+          : <div className="flex flex-col items-center gap-6 text-center">
+            <div ref={gift} className="pt-6"><Gift open={open} className="h-40 w-40" /></div>
+            {view === 'new' ? <div className="flex max-w-md flex-col items-center gap-4"><h2 className="text-xl font-medium tracking-tight">{t('Hi, {name}', { name: data.me.name })}</h2><p className="leading-7 text-muted-foreground">{t("Your gift is ready. Open it somewhere nobody can see your screen.")}</p><Button size="lg" onClick={() => { setView('shown'); try { localStorage.setItem(seenKey, '1'); } catch { /* private mode: the unwrapping plays again next time */ } celebrate(gift.current); }}><GiftIcon aria-hidden="true" /> {t("See who I give to")}</Button></div>
+              : <div className="gift-reveal flex w-full max-w-md flex-col items-center gap-5">
+                <Receiver person={open ? data.receiver : decoy(data.receiver.wishes.length)} hidden={!open} />
+                <Button variant={open ? 'outline' : 'default'} onClick={() => setView(open ? 'hidden' : 'shown')}>{open ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />} {open ? t("Hide") : t("Show")}</Button>
+              </div>}
+          </div>}
+      </div>
+      <div id="santa-panel-wishes" role="tabpanel" aria-labelledby="santa-tab-wishes" hidden={section !== 'wishes'} className="max-w-2xl">
+        <Wishes token={token} initial={data.me.wishes} initialPreviews={data.me.previews} onSaved={wishes => setData(current => current && ({ ...current, me: { ...current.me, wishes } }))} />
+      </div>
+      {/* Two ways in from another device: the PIN (no copying needed) first, then the personal link. */}
+      <div id="santa-panel-devices" role="tabpanel" aria-labelledby="santa-tab-devices" hidden={section !== 'devices'} className="max-w-2xl">
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1"><h2 className="flex items-center gap-1.5 font-medium"><MonitorSmartphone aria-hidden="true" size={16} /> {t("Open it on another device")}</h2>
+            <p className="text-sm leading-6 text-muted-foreground">{t('You are {name}. Your access is saved in this browser. On another phone or computer, use either of these:', { name: data.me.name })}</p></div>
+          <div className="grid gap-3 @xl:grid-cols-2">
+            <div className="rounded-xl border p-4"><PinPanel token={token} initial={data.me.pin} /></div>
+            <div className="flex flex-col gap-2 rounded-xl border p-4">
+              <p className="flex items-center gap-1.5 text-sm font-medium"><Link2 aria-hidden="true" size={16} /> {t("Your personal link")}</p>
+              <p className="text-xs leading-5 text-muted-foreground">{t("Open it on the other device and you’re in. Don’t share it: it shows who you give to.")}</p>
+              <ShareLink url={link(`p=${token}`)} label={t("Copy my personal link")} />
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
   </div>;
 }
