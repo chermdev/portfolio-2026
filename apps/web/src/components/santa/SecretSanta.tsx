@@ -406,6 +406,16 @@ function Participant({ token, forget }: { token: string; forget: () => void }) {
   const open = view === 'shown';
   const gift = useRef<HTMLDivElement>(null);
   useEffect(() => { api<Me>({ action: 'me', token }).then(setData).catch(err => setError(err.message)); }, [token]);
+  // Leaving the tab hides who you give to, so it isn't on screen when you come back in front of others.
+  // Coming back refreshes quietly, so new wishes show without a reload.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) setView(current => (current === 'shown' ? 'hidden' : current));
+      else api<Me>({ action: 'me', token }).then(setData).catch(() => { /* keep what is on screen; a reload shows any error */ });
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [token]);
   if (error) return <Single><Problem title={t("Can’t open your gift")}>{error === 'not_found' ? t("Your access to this Secret Santa ended: the organizer may have freed your name, changed the people, or deleted it.") : message(error)}</Problem>{error === 'not_found' && <Button variant="outline" className="mt-4 self-start" onClick={forget}>{t("Pick my name again")}</Button>}</Single>;
   if (!data) return <SantaSkeleton />;
   return <div className="tool-workspace">
