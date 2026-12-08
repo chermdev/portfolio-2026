@@ -1,0 +1,28 @@
+/* Driver.js tour themed with the site's tokens, so it follows light and dark mode. */
+.driver-popover.santa-tour {
+  font-family: inherit;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 4px);
+  padding: 1rem 1.125rem;
+  max-width: min(20rem, calc(100vw - 2rem));
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.18);
+}
+.santa-tour .driver-popover-title { font-size: 1rem; font-weight: 500; letter-spacing: -0.01em; padding-right: 1.5rem; }
+.santa-tour .driver-popover-description { font-size: 0.875rem; line-height: 1.5rem; color: var(--muted-foreground); }
+.santa-tour .driver-popover-close-btn { color: var(--muted-foreground); width: 2.75rem; height: 2.75rem; }
+.santa-tour .driver-popover-close-btn:hover, .santa-tour .driver-popover-close-btn:focus-visible { color: var(--foreground); }
+.santa-tour .driver-popover-progress-text { color: var(--muted-foreground); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.santa-tour .driver-popover-footer-btn {
+  font: inherit; font-size: 0.875rem; font-weight: 500; min-height: 2.25rem; padding: 0 0.875rem;
+  border-radius: var(--radius); border: 1px solid var(--border); background: var(--background); color: var(--foreground); text-shadow: none;
+}
+.santa-tour .driver-popover-footer-btn:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.santa-tour .driver-popover-next-btn, .santa-tour .driver-popover-done-btn { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+.santa-tour .driver-popover-navigation-btns button + button { margin-inline-start: 0.5rem; }
+.santa-tour .driver-popover-arrow-side-top { border-top-color: var(--popover); }
+.santa-tour .driver-popover-arrow-side-bottom { border-bottom-color: var(--popover); }
+.santa-tour .driver-popover-arrow-side-left { border-left-color: var(--popover); }
+.santa-tour .driver-popover-arrow-side-right { border-right-color: var(--popover); }
+@media (max-width: 40rem) { .santa-tour .driver-popover-footer-btn { min-height: 2.75rem; } }

@@ -1,7 +1,7 @@
 import { LocaleProvider, useTranslation } from '@portfolio/i18n/react';
 import { type Locale } from '@portfolio/i18n';
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Check, Copy, Crown, Eye, EyeOff, Gift as GiftIcon, GripVertical, KeyRound, Link2, LockOpen, MonitorSmartphone, Pencil, ScrollText, Plus, RefreshCw, Send, ShieldCheck, Trash2, UserRoundX, X } from 'lucide-react';
+import { Check, Copy, Crown, Eye, EyeOff, Gift as GiftIcon, GripVertical, KeyRound, Compass, Link2, LockOpen, MonitorSmartphone, Pencil, ScrollText, Plus, RefreshCw, Send, ShieldCheck, Trash2, UserRoundX, X } from 'lucide-react';
 import { Button } from '@portfolio/ui/components/button';
 import { Input } from '@portfolio/ui/components/input';
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@portfolio/ui/components/input-otp';
@@ -13,6 +13,8 @@ import { drawNames, parseNames, parseWishes, duplicateNames, sameName, sameRoste
 import { NumberField, Settings, ResultRow } from '../calculators/Fields';
 import { ToggleGroup, ToggleGroupItem } from '@portfolio/ui/components/toggle-group';
 import { useSecretSantaStore, type SantaRoom, type SantaExclusion } from '../../stores/calculators';
+import 'driver.js/dist/driver.css';
+import './tour.css';
 import { Gift, Scene, Snowfall, Tree, Santa, Snowman, SantaLoader, celebrate } from './Art';
 
 type Info = { name: string; budget: string; date: string; message: string; drawnAt: string };
@@ -426,6 +428,24 @@ function Participant({ token, forget }: { token: string; forget: () => void }) {
   const open = view === 'shown';
   const gift = useRef<HTMLDivElement>(null);
   const [section, setSection] = useState<'gift' | 'wishes' | 'devices'>('gift');
+  // A short guided tour of the three sections: once per browser on the first visit, and again from "Take the tour".
+  const tour = async () => {
+    const { driver } = await import('driver.js');
+    const go = (id: 'gift' | 'wishes' | 'devices') => () => setSection(id);
+    const tab = (id: string) => () => document.getElementById(`santa-tab-${id}`) as Element;
+    driver({
+      popoverClass: 'santa-tour', showProgress: true, animate: !matchMedia('(prefers-reduced-motion: reduce)').matches, stageRadius: 10,
+      progressText: t("{{current}} of {{total}}"), nextBtnText: t("Next"), prevBtnText: t("Back"), doneBtnText: t("Got it"), closeBtnLabel: t("Close tutorial"),
+      onDestroyed: () => { try { localStorage.setItem('santa-tour-seen', '1'); } catch { /* private mode: it may show again */ } },
+      steps: [
+        { element: '#santa-details', popover: { title: t("This is your Secret Santa"), description: t("The event, the budget and the exchange date, the same for everyone in the group.") } },
+        { element: tab('gift'), onHighlightStarted: go('gift'), popover: { title: t("My gift"), description: t("Open your gift here to see who you give to, and their wish list. Do it where nobody can see your screen.") } },
+        { element: tab('wishes'), onHighlightStarted: go('wishes'), popover: { title: t("My wishes"), description: t("Add what you’d like, with links if you want. Whoever drew you sees this list; drag to put your favorite first.") } },
+        { element: tab('devices'), onHighlightStarted: go('devices'), popover: { title: t("Other device"), description: t("Your PIN and personal link, to open your gift on another phone or computer.") } },
+      ],
+      onDestroyStarted: (_element, _step, { driver: tourDriver }) => { setSection('gift'); tourDriver.destroy(); },
+    }).drive();
+  };
   useEffect(() => { api<Me>({ action: 'me', token }).then(setData).catch(err => setError(err.message)); }, [token]);
   // Leaving the tab hides who you give to, so it isn't on screen when you come back in front of others.
   // Coming back refreshes quietly, so new wishes show without a reload.
@@ -437,6 +457,16 @@ function Participant({ token, forget }: { token: string; forget: () => void }) {
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, [token]);
+  // First visit in this browser: start the tour once, after the view is on screen. The ref keeps re-renders
+  // (each step switches tabs) from starting a second tour.
+  const autoTour = useRef(false);
+  useEffect(() => {
+    if (!data || autoTour.current) return;
+    autoTour.current = true;
+    let seen = true;
+    try { seen = !!localStorage.getItem('santa-tour-seen'); } catch { /* storage blocked: skip the automatic tour */ }
+    if (!seen) setTimeout(() => void tour(), 400);
+  });
   if (error) return <Single><Problem title={t("Can’t open your gift")}>{error === 'not_found' ? t("Your access to this Secret Santa ended: the organizer may have freed your name, changed the people, or deleted it.") : message(error)}</Problem>{error === 'not_found' && <Button variant="outline" className="mt-4 self-start" onClick={forget}>{t("Pick my name again")}</Button>}</Single>;
   if (!data) return <SantaSkeleton />;
   // The left column lists the sections (tabs on small screens); the wide column shows the one picked. Every section stays
@@ -449,7 +479,7 @@ function Participant({ token, forget }: { token: string; forget: () => void }) {
   const pick = (id: typeof section) => { setSection(id); requestAnimationFrame(() => document.getElementById(`santa-tab-${id}`)?.focus()); };
   return <div className="tool-workspace">
     <aside className="tool-pane-inputs" aria-label={t("Details")}>
-      <Details info={data} locale={locale} />
+      <div id="santa-details"><Details info={data} locale={locale} /></div>
       <div role="tablist" aria-label={t("Sections")} aria-orientation="vertical" className="grid grid-cols-3 gap-1 lg:flex lg:flex-col"
         onKeyDown={event => { const order = sections.map(item => item.id), at = order.indexOf(section), step = ['ArrowDown', 'ArrowRight'].includes(event.key) ? 1 : ['ArrowUp', 'ArrowLeft'].includes(event.key) ? -1 : 0; if (!step) return; event.preventDefault(); pick(order[(at + step + order.length) % order.length]); }}>
         {sections.map(item => <button key={item.id} id={`santa-tab-${item.id}`} type="button" role="tab" aria-selected={section === item.id} aria-controls={`santa-panel-${item.id}`} tabIndex={section === item.id ? 0 : -1} onClick={() => setSection(item.id)}
@@ -457,6 +487,7 @@ function Participant({ token, forget }: { token: string; forget: () => void }) {
           <item.icon aria-hidden="true" size={16} className="shrink-0" /><span className="lg:flex-1">{item.label}{'meta' in item && <span className="meta ml-1 tabular-nums lg:float-right">{item.meta}</span>}</span>
         </button>)}
       </div>
+      <Button variant="ghost" size="sm" className="-ml-2.5 h-11 self-start text-muted-foreground sm:h-8" onClick={() => void tour()}><Compass aria-hidden="true" /> {t("Take the tour")}</Button>
     </aside>
     <section className="tool-pane-result" aria-label={sections.find(item => item.id === section)?.label}>
       <div id="santa-panel-gift" role="tabpanel" aria-labelledby="santa-tab-gift" hidden={section !== 'gift'}>
