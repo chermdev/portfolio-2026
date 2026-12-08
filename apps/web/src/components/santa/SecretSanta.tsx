@@ -10,7 +10,7 @@ import { Textarea } from '@portfolio/ui/components/textarea';
 import { Field, FieldGroup, FieldLabel, FieldDescription, FieldError } from '@portfolio/ui/components/field';
 import { Alert, AlertTitle, AlertDescription } from '@portfolio/ui/components/alert';
 import { AlertDialog, AlertDialogTrigger, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from '@portfolio/ui/components/alert-dialog';
-import { drawNames, parseNames, parseWishes, duplicateNames, sameName, sameRoster, santaLimits, wishLink, usefulPreview, parseBudget, formatBudget, santaCurrencies, type LinkPreview } from '@portfolio/calculators';
+import { drawNames, parseNames, parseWishes, duplicateNames, sameName, sameRoster, santaLimits, wishLink, usefulPreview, linkLabel, parseBudget, formatBudget, santaCurrencies, type LinkPreview } from '@portfolio/calculators';
 import { NumberField, Settings, ResultRow } from '../calculators/Fields';
 import { ToggleGroup, ToggleGroupItem } from '@portfolio/ui/components/toggle-group';
 import { useSecretSantaStore, type SantaRoom, type SantaExclusion } from '../../stores/calculators';
@@ -320,8 +320,7 @@ function WishText({ wish, previews }: { wish: string; previews?: Previews }) {
   const attrs = { href: url, target: '_blank', rel: 'noopener noreferrer nofollow' };
   // Some sites block servers (Amazon answers a captcha to cloud IPs), so a link without a readable preview still gets
   // a card: the site's name and where it goes, with nothing loaded from that site.
-  const page = new URL(url), host = page.hostname.replace(/^www\./, '');
-  const path = decodeURIComponent(page.pathname).replace(/\/$/, '');
+  const { host, path } = linkLabel(url);
   return <span className="flex min-w-0 flex-col gap-2">
     {(before || after) && <span>{before} {after}</span>}
     <a {...attrs} className="flex items-center gap-3 rounded-xl border p-2 transition-colors hover:bg-muted">

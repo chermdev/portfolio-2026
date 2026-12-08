@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { drawNames, parseNames, duplicateNames, parseWishes, sameRoster, wishLink, parsePreview, sameName, parseBudget, formatBudget, usefulPreview } from './secret-santa.ts';
+import { drawNames, parseNames, duplicateNames, parseWishes, sameRoster, wishLink, parsePreview, sameName, parseBudget, formatBudget, usefulPreview, linkLabel } from './secret-santa.ts';
 const valid = (names: string[], receivers: string[] | null, pairs: [string, string][] = []) => {
   assert.ok(receivers);
   assert.deepEqual([...receivers].sort(), [...names].sort(), 'everyone receives exactly once');
@@ -115,4 +115,11 @@ test('bot-check pages and bare site names are not previews', () => {
   assert.equal(usefulPreview({ title: 'Pijama de algodón', image: '', site: 'amazon.com.mx' }), true);
   assert.equal(usefulPreview({ title: 'Amazon.com.mx', image: 'data:image/jpeg;base64,x', site: 'amazon.com.mx' }), true);
   assert.equal(usefulPreview(null), false);
+});
+
+test('link labels never throw, even on malformed escapes', () => {
+  assert.deepEqual(linkLabel('https://www.amazon.com.mx/dp/B0H6QNJKXN/'), { host: 'amazon.com.mx', path: '/dp/B0H6QNJKXN' });
+  assert.deepEqual(linkLabel('https://x.test/libros/cocina%20mexicana'), { host: 'x.test', path: '/libros/cocina mexicana' });
+  assert.deepEqual(linkLabel('https://x.test/%E0%A4%A'), { host: 'x.test', path: '/%E0%A4%A' });
+  assert.deepEqual(linkLabel('not a url'), { host: 'not a url', path: '' });
 });

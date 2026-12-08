@@ -74,6 +74,19 @@ export function parsePreview(html: string, pageUrl: string): LinkPreview | null 
 }
 
 /**
+ * Site and path to show on a link's fallback card. Never throws: a wish can hold a malformed escape such as %E0%A4%A,
+ * and it is rendered for both its writer and their Secret Santa.
+ */
+export function linkLabel(url: string) {
+  try {
+    const page = new URL(url);
+    let path = page.pathname.replace(/\/$/, '');
+    try { path = decodeURIComponent(path); } catch { /* keep it encoded */ }
+    return { host: page.hostname.replace(/^www\./, ''), path };
+  } catch { return { host: url, path: '' }; }
+}
+
+/**
  * True when a stored preview has something worth showing: an image, or a title that is more than the site's own name
  * (a blocked page often answers with just "Amazon.com.mx"). Otherwise the wish shows the plain link card.
  */
