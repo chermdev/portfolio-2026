@@ -4,7 +4,7 @@ The personal site of Charlie (chermdev): websites, apps, and automation projects
 
 ## Run locally
 
-Node 22.12+ and Corepack are required. The repository pins pnpm 10.34.5.
+Node 22.12+ and Corepack are required. The repository pins pnpm 10.34.9.
 
 ```sh
 corepack enable

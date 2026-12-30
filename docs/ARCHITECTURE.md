@@ -25,7 +25,7 @@ The admin app deliberately contains no authentication form, secrets, data, or ad
 
 ## Install notes
 
-pnpm 10.34.5 is pinned on the maintained 10.x line. Node >=22.12 is required. Releases must be at least one day old; exotic transitive sources are blocked; lifecycle scripts are restricted to esbuild and sharp. The lockfile is committed by the next authorized commit.
+pnpm 10.34.9 is pinned on the maintained 10.x line. Node >=22.12 is required. Releases must be at least one day old; exotic transitive sources are blocked; lifecycle scripts are restricted to esbuild and sharp. The lockfile is committed by the next authorized commit.
 
 The exact legacy `chokidar@4.0.3` release needed by Astro's language tooling is excepted from the provenance chronology rule after inspecting its 2024 release date and registry signature metadata. This exception does not disable integrity checks or authorize scripts. Reselect is overridden to 5.3.0 instead of using Recharts' older provenance-regressing resolution. TypeScript stays on 6.x because Astro's current checker declares support only for 5.x/6.x. These are intentional compatibility choices; reassess on upgrades.
 
